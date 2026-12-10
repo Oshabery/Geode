@@ -17,6 +17,9 @@ final class BoardStore: ObservableObject {
     @Published var errorMessage: String?
     /// グループ階層を開いている間 true（ContentView がグリッドを最前面に描くために使う）
     @Published var groupLayerOpen = false
+    /// 編集モードで中身を配置しているグループのマス（nil ならホーム階層を編集中）。
+    /// グループの中身はホーム画面と同じグリッドの上で、アクションと同じ操作で配置する（ユーザーの指定）
+    @Published var editingGroupSlot: Int?
     /// 最後に実行したショートカット名（失敗して戻ってきたときの表示用）
     private var lastShortcutName = ""
 

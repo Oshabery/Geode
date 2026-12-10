@@ -234,9 +234,12 @@ enum SharedStorage {
         }
         let a = item("Alpha", "star.fill"), b = item("Bravo", "heart.fill"), c = item("Charlie", "bolt.fill")
         let d = item("Delta", "leaf.fill"), e = item("Echo", "moon.fill")
+        // グループ（中身の配置の確認用）。中身はグループのマスのまわりに置く
+        var group = LaunchItem(kind: .group, name: "Folder", symbol: "square.grid.2x2")
+        group.children = [9: item("Child", "sparkles")]
         var board = Board()
         // 縦だけにあるアイコン（Delta）と横だけにあるアイコン（Echo）も置く（並びの切り替えで新しく作られるアイコンの確認用）
-        board.slots = [0: a, 1: b, 2: c, 7: d]
+        board.slots = [0: a, 1: b, 2: c, 7: d, 12: group]
         board.setSlots([15: a, 16: b, 17: c, 10: e], for: .landscape)
         return board
     }

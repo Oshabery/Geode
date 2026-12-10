@@ -50,6 +50,28 @@ final class GeodeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["編集"].waitForExistence(timeout: 5))
     }
 
+    /// グループの中身は、ホーム画面と同じグリッドの上で配置する。編集モードでグループをタップすると中身に切り替わり、
+    /// 上のボタンでホームの編集に戻る
+    func testEditGroupContentsOnFullGrid() {
+        let app = launch(["-GeodeSampleBoard"])
+        app.buttons["編集"].tap()
+        let folder = app.staticTexts["Folder"]
+        XCTAssertTrue(folder.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Alpha"].exists)
+        folder.tap()
+
+        let back = app.buttons["geode-editing-group"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5), "グループの中身の配置に切り替わる")
+        XCTAssertTrue(app.staticTexts["Child"].waitForExistence(timeout: 5), "グループの中身が出る")
+        XCTAssertFalse(app.staticTexts["Alpha"].exists, "ホームのほかのアイコンは出ない")
+        capture(app, "04-group-edit")
+
+        back.tap()
+        XCTAssertTrue(app.staticTexts["Alpha"].waitForExistence(timeout: 5), "ホームの編集に戻る")
+        XCTAssertFalse(app.staticTexts["Child"].exists)
+        app.buttons["編集を完了"].tap()
+    }
+
     // MARK: iPad の回転
     // グリッドと背景は端末に対して動かさず、アイコンだけが持った向きに回る。上のボタンは持った向きの上の角へ移る。
     // iPad のシミュレータでは tools/test.sh が画面を録画する（build/ui-ipad.mp4）。回す直前に時刻を出力するので、録画と照らし合わせる

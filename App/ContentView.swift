@@ -77,7 +77,22 @@ struct ContentView: View {
             .styledCircleGlass(interactive: true)
             .accessibilityLabel("設定")
             Spacer()
-            if isPad && editing {
+            if editing, let slot = store.editingGroupSlot, let group = store.board.slots(for: orientation)[slot] {
+                // グループの中身を配置中: どのグループかを示し、押すとホームの編集に戻る
+                Button { store.editingGroupSlot = nil } label: {
+                    Label(group.name.isEmpty ? "グループ" : group.name, systemImage: "chevron.backward")
+                        .font(.footnote.weight(.semibold))
+                        .lineLimit(1)
+                        .padding(.horizontal, 14)
+                        .frame(height: 32)
+                }
+                .buttonStyle(.plain)
+                .glass(in: Capsule(), interactive: true)
+                .accessibilityLabel("ホームの編集に戻る")
+                .accessibilityValue("\(group.name)の中身を編集中")
+                .accessibilityIdentifier("geode-editing-group")
+                Spacer()
+            } else if isPad && editing {
                 // iPad: どちらの向きの並びを編集しているかを示す（縦と横で別々の並び）
                 Text(orientation == .landscape ? "横画面の並びを編集中" : "縦画面の並びを編集中")
                     .font(.footnote.weight(.semibold))
@@ -197,6 +212,11 @@ struct ContentView: View {
             if phase == .active { store.refreshDirectStates() }
             updateGlowMotion()
         }
+        // 編集をやめたとき・向きが変わったときは、グループの中身の配置を閉じてホームに戻る
+        .onChange(of: editing) { _, isEditing in
+            if !isEditing { store.editingGroupSlot = nil }
+        }
+        .onChange(of: orientation) { _, _ in store.editingGroupSlot = nil }
         .onChange(of: uiStyle) { _, _ in updateGlowMotion() }
         .onChange(of: glowMotion) { _, _ in updateGlowMotion() }
         .onChange(of: glowMotionStrength) { _, _ in updateGlowMotion() }
