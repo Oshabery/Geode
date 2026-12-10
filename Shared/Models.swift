@@ -239,8 +239,11 @@ enum SharedStorage {
         group.children = [9: item("Child", "sparkles")]
         var board = Board()
         // 縦だけにあるアイコン（Delta）と横だけにあるアイコン（Echo）も置く（並びの切り替えで新しく作られるアイコンの確認用）
+        // 横の並びのグループは、中身も横用（Side）
+        var landscapeGroup = group
+        landscapeGroup.children = [4: item("Side", "rectangle.landscape.rotate")]
         board.slots = [0: a, 1: b, 2: c, 7: d, 12: group]
-        board.setSlots([15: a, 16: b, 17: c, 10: e], for: .landscape)
+        board.setSlots([15: a, 16: b, 17: c, 10: e, 1: landscapeGroup], for: .landscape)
         return board
     }
 

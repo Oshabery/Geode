@@ -192,6 +192,28 @@ final class GeodeUITests: XCTestCase {
         capture(app, "10-pad-portrait-after-landscape-edit")
     }
 
+    /// 横に持っているときは、グループの中身の配置も横画面: 横の並びのグループの中身（Side）が、横に持って読める向きで出る。
+    /// 縦の並びのグループの中身（Child）は出ない
+    func testPadGroupContentsInLandscape() throws {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let app = launch(["-GeodeSampleBoard"])
+        try padOnly(app)
+        waitForLandscapeWindow(app)
+        app.buttons["編集"].tap()
+        let folder = app.staticTexts["Folder"]
+        XCTAssertTrue(folder.waitForExistence(timeout: 5))
+        folder.tap()
+
+        XCTAssertTrue(app.buttons["geode-editing-group"].waitForExistence(timeout: 5))
+        let side = app.staticTexts["Side"]
+        XCTAssertTrue(side.waitForExistence(timeout: 5), "横の並びのグループの中身が出る")
+        XCTAssertFalse(app.staticTexts["Child"].exists, "縦の並びのグループの中身は出ない")
+        // 名前が横書きのまま横長に見える = 横に持って読める向き
+        XCTAssertGreaterThan(side.frame.width, side.frame.height, "中身は横画面の向きで出る")
+        capture(app, "12-pad-group-edit-landscape")
+        app.buttons["編集を完了"].tap()
+    }
+
     /// 比較用: 以前と同じ iOS の回転のまま（-GeodeSystemRotation）。録画で四隅が黒く見えるかを見比べる。判定はしない
     func testPadSystemRotationBaseline() throws {
         XCUIDevice.shared.orientation = .portrait
