@@ -72,6 +72,42 @@ final class GeodeUITests: XCTestCase {
         app.buttons["編集を完了"].tap()
     }
 
+    /// 編集モードのドラッグ: さっと落とすと入れ替え、グループの上で止まってから離すとグループに入る、
+    /// アクションの上で止まってから離すと 2 つを中身にした新しいグループができる
+    func testDragToSwapAndGroup() {
+        let app = launch(["-GeodeSampleBoard"])
+        app.buttons["編集"].tap()
+        let alpha = app.staticTexts["Alpha"], bravo = app.staticTexts["Bravo"]
+        XCTAssertTrue(alpha.waitForExistence(timeout: 5))
+        XCTAssertLessThan(alpha.frame.midX, bravo.frame.midX)
+
+        // 入れ替え
+        alpha.press(forDuration: 0.3, thenDragTo: bravo)
+        let swapped = expectation(for: NSPredicate { _, _ in alpha.frame.midX > bravo.frame.midX }, evaluatedWith: nil)
+        wait(for: [swapped], timeout: 5)
+        capture(app, "05-drag-swapped")
+
+        // グループに入れる（グループの上で止まってから離す）
+        let charlie = app.staticTexts["Charlie"], folder = app.staticTexts["Folder"]
+        charlie.press(forDuration: 0.3, thenDragTo: folder, withVelocity: .default, thenHoldForDuration: 1.2)
+        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: charlie)
+        wait(for: [gone], timeout: 5)
+        folder.tap()
+        XCTAssertTrue(app.staticTexts["Charlie"].waitForExistence(timeout: 5), "グループの中に入った")
+        capture(app, "06-drag-into-group")
+        app.buttons["geode-editing-group"].tap()
+
+        // 新しいグループ（アクションの上で止まってから離す）
+        let delta = app.staticTexts["Delta"]
+        XCTAssertTrue(delta.waitForExistence(timeout: 5))
+        alpha.press(forDuration: 0.3, thenDragTo: delta, withVelocity: .default, thenHoldForDuration: 1.2)
+        XCTAssertTrue(app.staticTexts["グループ"].waitForExistence(timeout: 5), "新しいグループができた")
+        XCTAssertFalse(app.staticTexts["Alpha"].exists)
+        XCTAssertFalse(app.staticTexts["Delta"].exists)
+        capture(app, "07-drag-new-group")
+        app.buttons["編集を完了"].tap()
+    }
+
     // MARK: iPad の回転
     // グリッドと背景は端末に対して動かさず、アイコンだけが持った向きに回る。上のボタンは持った向きの上の角へ移る。
     // iPad のシミュレータでは tools/test.sh が画面を録画する（build/ui-ipad.mp4）。回す直前に時刻を出力するので、録画と照らし合わせる

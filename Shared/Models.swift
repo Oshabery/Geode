@@ -186,6 +186,56 @@ struct Board: Codable {
 }
 
 /// アプリ本体とウィジェットで共有する保存領域（App Group）。
+/// 編集モードのドラッグで、落としたときの並びの変え方（入れ替え、グループに入れる、新しいグループを作る）
+enum GridDrop {
+    /// center のマスから近い順の空きマス（center 自身と使用中のマスは除く）。距離が同じなら番号の小さい順
+    static func nearestFreeSlots(around center: Int, occupied: Set<Int>, layout: GridLayout) -> [Int] {
+        let cr = center / layout.columns, cc = center % layout.columns
+        return (0..<layout.capacity)
+            .filter { $0 != center && !occupied.contains($0) }
+            .sorted { a, b in
+                let da = (a / layout.columns - cr) * (a / layout.columns - cr) + (a % layout.columns - cc) * (a % layout.columns - cc)
+                let db = (b / layout.columns - cr) * (b / layout.columns - cr) + (b % layout.columns - cc) * (b % layout.columns - cc)
+                return da == db ? a < b : da < db
+            }
+    }
+
+    /// 2 つのマスの中身を入れ替える（片方が空でもよい）
+    static func swap(_ slots: inout [Int: LaunchItem], _ a: Int, _ b: Int) {
+        let moving = slots[a]
+        slots[a] = slots[b]
+        slots[b] = moving
+    }
+
+    /// 重ねて「グループに入れる / 新しいグループを作る」ができるか: アクションを、別のアイテムの上に落としたとき
+    /// （グループの中にグループは作れない）
+    static func canMerge(_ slots: [Int: LaunchItem], moving from: Int, onto to: Int) -> Bool {
+        guard from != to, let moving = slots[from], moving.kind == .action, slots[to] != nil else { return false }
+        return true
+    }
+
+    /// from のアクションを to に重ねる。to がグループならその中の空きマス（グループのマスに近い順）へ入れ、
+    /// アクションなら 2 つを中身にした新しいグループを to に作る。入らない・できないときは何も変えずに false
+    @discardableResult
+    static func merge(_ slots: inout [Int: LaunchItem], moving from: Int, onto to: Int, layout: GridLayout) -> Bool {
+        guard canMerge(slots, moving: from, onto: to), let moving = slots[from], var target = slots[to] else { return false }
+        if target.kind == .group {
+            guard let free = nearestFreeSlots(around: to, occupied: Set(target.children.keys), layout: layout).first
+            else { return false }
+            target.children[free] = moving
+            slots[to] = target
+        } else {
+            let free = nearestFreeSlots(around: to, occupied: [], layout: layout)
+            guard free.count >= 2 else { return false }
+            var group = LaunchItem(kind: .group, name: "グループ", symbol: "square.grid.2x2")
+            group.children = [free[0]: target, free[1]: moving]
+            slots[to] = group
+        }
+        slots[from] = nil
+        return true
+    }
+}
+
 enum SharedStorage {
     /// project.yml の App Group と必ず一致させる
     static let appGroup = "group.com.oshabery.geode"

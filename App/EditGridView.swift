@@ -34,6 +34,13 @@ struct EditGridView: View {
     @State private var target: EditorTarget?
     @State private var dragFrom: Int?
     @State private var dragOffset: CGSize = .zero
+    /// ドラッグ中、指の下にあるマス（落とし先）。持ち上げたマス自身・グループ自身のマス・格子の外では nil
+    @State private var hoverSlot: Int?
+    /// 落とし先の上で少し止まると、入れ替えではなく「グループに入れる / 新しいグループを作る」になる
+    @State private var mergeSlot: Int?
+    @State private var dwellTask: Task<Void, Never>?
+    /// 重ねて「グループに入れる」に切り替わるまで、落とし先の上で止まる時間（iPhone のフォルダと同じ考え方）
+    private static let mergeDwell: Duration = .milliseconds(450)
     /// iPad: グリッドは端末に対して動かさず、アイコンだけを持った向きに回す（iPhone では 0）
     @Environment(\.geodeIconAngle) private var iconAngle
     /// iPad: 向きが変わったらアイコンを一度消して、ぷよっと出し直す
@@ -108,16 +115,30 @@ struct EditGridView: View {
             ZStack {
                 Color.clear
                 if showGridLines { GridLines(metrics: metrics) }
+                // 落とし先のマス: 枠で示す（重ねてグループに入れるときは太い枠）
+                if dragFrom != nil, let hover = hoverSlot {
+                    iconShape(metrics.tile + 12)
+                        .fill(Color.accentColor.opacity(mergeSlot == hover ? 0.22 : 0.12))
+                        .overlay {
+                            iconShape(metrics.tile + 12)
+                                .strokeBorder(Color.accentColor, lineWidth: mergeSlot == hover ? 3 : 1.5)
+                        }
+                        .frame(width: metrics.tile + 12, height: metrics.tile + 12)
+                        .position(rotated(metrics.center(hover),
+                                          dx: 0, dy: -metrics.cellSize.height / 2 + metrics.tile / 2))
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
                 ForEach(0..<layout.capacity, id: \.self) { slot in
                     cell(slot, metrics: metrics)
                         .frame(width: metrics.cellSize.width, height: metrics.cellSize.height, alignment: .top)
-                        .position(metrics.center(slot))
-                        .zIndex(dragFrom == slot ? 2 : 0)
+                        .position(displayCenter(slot, metrics: metrics))
+                        .zIndex(dragFrom == slot ? 2 : slot == hoverSlot ? 1 : 0)
                 }
                 // 削除ボタン（×）はすべてのタイルより上の層に置く。タイルの中に置くと、iPad でアイコンを回したとき
                 // × が隣のマスにかかり、隣のタイルのタップが先に反応していた
                 ForEach(slots.keys.sorted(), id: \.self) { slot in
-                    if slot != reservedSlot, slot != dragFrom, let item = slots[slot] {
+                    if slot != reservedSlot, slot != dragFrom, slot != hoverSlot, let item = slots[slot] {
                         deleteButton(slot, item)
                             .modifier(OrientationReveal(token: revealToken,
                                                         delay: OrientationReveal.delay(slot: slot, layout: layout),
@@ -145,11 +166,68 @@ struct EditGridView: View {
 
     /// × の中心: アイコンの左上の角から少し外（持った向きで見た左上）。iPad でアイコンを回しているときは、同じだけ回した位置
     private func deleteButtonCenter(_ slot: Int, metrics: GridMetrics) -> CGPoint {
-        let center = metrics.center(slot)
         // マスの中心から見た、回す前の位置（タイルの左上から 8pt 外にはみ出した 26pt の丸の中心）
-        let x = -metrics.cellSize.width / 2 + 5, y = -metrics.cellSize.height / 2 + 5
+        rotated(metrics.center(slot), dx: -metrics.cellSize.width / 2 + 5, dy: -metrics.cellSize.height / 2 + 5)
+    }
+
+    /// マスの中心から (dx, dy) ずれた点。iPad でアイコンを回しているときは、マスの中心のまわりに同じだけ回す
+    private func rotated(_ center: CGPoint, dx: CGFloat, dy: CGFloat) -> CGPoint {
         let a = iconAngle * .pi / 180
-        return CGPoint(x: center.x + x * cos(a) - y * sin(a), y: center.y + x * sin(a) + y * cos(a))
+        return CGPoint(x: center.x + dx * cos(a) - dy * sin(a), y: center.y + dx * sin(a) + dy * cos(a))
+    }
+
+    /// マスを描く位置。ドラッグ中は、落とし先のアイコンが持ち上げたアイコンの元の場所へ先に動いて、
+    /// 離したときの入れ替えの結果を見せる（重ねてグループに入れる待ちの間は動かさない）
+    private func displayCenter(_ slot: Int, metrics: GridMetrics) -> CGPoint {
+        if let from = dragFrom, slot == hoverSlot, mergeSlot == nil, slots[slot] != nil {
+            return metrics.center(from)
+        }
+        return metrics.center(slot)
+    }
+
+    // MARK: ドラッグ
+
+    /// 指の下のマスが変わった。落とし先を示し、重ねられる相手なら、少し止まったら「グループに入れる」に切り替える
+    private func updateHover(_ target: Int?, from: Int) {
+        let next = (target == from || target == reservedSlot) ? nil : target
+        guard next != hoverSlot else { return }
+        dwellTask?.cancel()
+        withAnimation(.snappy(duration: 0.22)) {
+            hoverSlot = next
+            mergeSlot = nil
+        }
+        guard let next else { return }
+        UISelectionFeedbackGenerator().selectionChanged()
+        // グループの中ではグループを作らない（入れ替えだけ）
+        guard !isGroupLayer, GridDrop.canMerge(slots, moving: from, onto: next) else { return }
+        dwellTask = Task { @MainActor in
+            try? await Task.sleep(for: Self.mergeDwell)
+            guard !Task.isCancelled, hoverSlot == next, dragFrom == from else { return }
+            withAnimation(.snappy(duration: 0.2)) { mergeSlot = next }
+            UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+        }
+    }
+
+    /// 指を離した: 重ねていればグループに入れる / 新しいグループを作る。そうでなければ入れ替える
+    private func endDrag(from slot: Int, at target: Int?) {
+        dwellTask?.cancel()
+        withAnimation(.snappy) {
+            if let target, target == mergeSlot {
+                if GridDrop.merge(&slots, moving: slot, onto: target, layout: layout) {
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                } else {
+                    // グループがいっぱいなどで入らない: 何も変えない
+                    UINotificationFeedbackGenerator().notificationOccurred(.error)
+                }
+            } else if let target, target != slot, target != reservedSlot {
+                GridDrop.swap(&slots, slot, target)
+            }
+            // 格子の外で離したときは元の位置のまま
+            dragFrom = nil
+            dragOffset = .zero
+            hoverSlot = nil
+            mergeSlot = nil
+        }
     }
 
     @ViewBuilder
@@ -181,7 +259,9 @@ struct EditGridView: View {
                 // iPad: アイコンだけを持った向きに回す（ドラッグの移動量は回さない）
                 .rotationEffect(.degrees(iconAngle))
                 .offset(dragFrom == slot ? dragOffset : .zero)
-                .scaleEffect(dragFrom == slot ? 1.08 : 1)
+                // 持ち上げたアイコンは少し大きく。重ねる相手は大きくして「ここに入る」ことを示す
+                .scaleEffect(dragFrom == slot ? 1.1 : mergeSlot == slot ? 1.12 : 1)
+                .shadow(color: .black.opacity(dragFrom == slot ? 0.25 : 0), radius: 10, y: 6)
                 .contentShape(Rectangle())
                 .onTapGesture {
                     // グループはタップで中身の配置へ（ホーム画面と同じグリッドの上で）。アクションは編集画面
@@ -194,21 +274,16 @@ struct EditGridView: View {
                 .gesture(
                     DragGesture(minimumDistance: 8, coordinateSpace: .named("editgrid"))
                         .onChanged { v in
-                            dragFrom = slot
+                            if dragFrom != slot {
+                                // 持ち上げた: 触覚で知らせる
+                                dragFrom = slot
+                                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            }
                             dragOffset = v.translation
+                            updateHover(metrics.slot(at: v.location), from: slot)
                         }
                         .onEnded { v in
-                            let to = metrics.slot(at: v.location)
-                            withAnimation(.snappy) {
-                                // 格子の外で離したときは元の位置のまま
-                                if let to, to != slot, to != reservedSlot {
-                                    let moving = slots[slot]
-                                    slots[slot] = slots[to]
-                                    slots[to] = moving
-                                }
-                                dragFrom = nil
-                                dragOffset = .zero
-                            }
+                            endDrag(from: slot, at: metrics.slot(at: v.location))
                         }
                 )
         } else {
