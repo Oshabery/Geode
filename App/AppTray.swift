@@ -67,17 +67,11 @@ struct AppTray: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            Button {
-                withAnimation(.smooth(duration: 0.25)) { open.toggle() }
-            } label: {
-                Label(open ? "トレイを閉じる" : "アプリを追加", systemImage: open ? "chevron.down" : "plus")
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 16)
-                    .frame(height: 36)
+            // 開閉ボタンは右下に置く（下端の真ん中には行の取っ手があるので重ねない）
+            HStack {
+                Spacer()
+                toggleButton
             }
-            .buttonStyle(.plain)
-            .glass(in: Capsule(), interactive: true)
-            .accessibilityIdentifier("geode-tray-toggle")
 
             if open {
                 VStack(spacing: 10) {
@@ -116,11 +110,26 @@ struct AppTray: View {
                 .padding(14)
                 .frame(maxWidth: 560)
                 .glass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .frame(maxWidth: .infinity)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .padding(.horizontal, 12)
         .onChange(of: tab) { _, _ in message = nil }
+    }
+
+    private var toggleButton: some View {
+        Button {
+            withAnimation(.smooth(duration: 0.25)) { open.toggle() }
+        } label: {
+            Label(open ? "トレイを閉じる" : "アプリを追加", systemImage: open ? "chevron.down" : "plus")
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 16)
+                .frame(height: 36)
+        }
+        .buttonStyle(.plain)
+        .glass(in: Capsule(), interactive: true)
+        .accessibilityIdentifier("geode-tray-toggle")
     }
 
     private func tile(_ entry: TrayEntry) -> some View {

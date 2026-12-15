@@ -126,11 +126,12 @@ final class GeodeUITests: XCTestCase {
         wait(for: [placed], timeout: 5)
         capture(app, "08-tray-tap")
 
-        // ドラッグで置く（5 番の空きマスへ）
-        let previous = app.buttons["tray-action:music-previous"]
+        // ドラッグで置く（5 番の空きマスへ。トレイの先頭のライトを使う。後ろの項目は横にスクロールしないと見えない）
+        let torch = app.buttons["tray-action:torch"]
         let target = app.buttons["empty-slot-5"]
+        XCTAssertTrue(torch.isHittable)
         XCTAssertTrue(target.exists)
-        previous.press(forDuration: 1.0, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 0.5)
+        torch.press(forDuration: 1.0, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 0.5)
         let dropped = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: target)
         wait(for: [dropped], timeout: 8)
         capture(app, "09-tray-drag")
