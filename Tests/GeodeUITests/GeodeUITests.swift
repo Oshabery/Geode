@@ -108,6 +108,60 @@ final class GeodeUITests: XCTestCase {
         app.buttons["編集を完了"].tap()
     }
 
+    /// トレイ: 開いて「本体の操作」の項目をタップすると空いているマスに置かれ、ドラッグすると落としたマスに置かれる
+    func testTrayPlacesItems() {
+        let app = launch(["-GeodeSampleBoard"])
+        app.buttons["編集"].tap()
+        let toggle = app.buttons["geode-tray-toggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        if !app.segmentedControls.buttons["本体の操作"].exists { toggle.tap() }
+        app.segmentedControls.buttons["本体の操作"].tap()
+
+        // タップで置く（最初の空きマス = 3 番）
+        let next = app.buttons["tray-action:music-next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["empty-slot-3"].exists)
+        next.tap()
+        let placed = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.buttons["empty-slot-3"])
+        wait(for: [placed], timeout: 5)
+        capture(app, "08-tray-tap")
+
+        // ドラッグで置く（5 番の空きマスへ）
+        let previous = app.buttons["tray-action:music-previous"]
+        let target = app.buttons["empty-slot-5"]
+        XCTAssertTrue(target.exists)
+        previous.press(forDuration: 1.0, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 0.5)
+        let dropped = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: target)
+        wait(for: [dropped], timeout: 8)
+        capture(app, "09-tray-drag")
+        toggle.tap()
+        app.buttons["編集を完了"].tap()
+    }
+
+    /// 行と列の取っ手: ＋で列が増え（マスが増える）、−で元に戻る。ピンチで広げると行か列が減る
+    func testGridSizeHandlesAndPinch() {
+        let app = launch(["-GeodeSampleBoard"])
+        app.buttons["編集"].tap()
+        let plus = app.buttons["grid-columns-plus"]
+        XCTAssertTrue(plus.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["empty-slot-20"].exists, "3 列 × 6 行 = 18 マス")
+        plus.tap()
+        XCTAssertTrue(app.buttons["empty-slot-20"].waitForExistence(timeout: 5), "4 列で 24 マスになる")
+        capture(app, "10-grid-4-columns")
+        app.buttons["grid-columns-minus"].tap()
+        let back = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.buttons["empty-slot-20"])
+        wait(for: [back], timeout: 5)
+
+        // 行の取っ手で 1 行増やしてから、ピンチで広げて減らす
+        app.buttons["grid-rows-plus"].tap()
+        XCTAssertTrue(app.buttons["empty-slot-20"].waitForExistence(timeout: 5), "3 列 × 7 行 = 21 マス")
+        app.otherElements["geode-edit-grid"].pinch(withScale: 2.2, velocity: 2)
+        let pinched = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.buttons["empty-slot-20"])
+        wait(for: [pinched], timeout: 5)
+        capture(app, "11-grid-pinched")
+        app.buttons["編集を完了"].tap()
+    }
+
     // MARK: iPad の回転
     // グリッドと背景は端末に対して動かさず、アイコンだけが持った向きに回る。上のボタンは持った向きの上の角へ移る。
     // iPad のシミュレータでは tools/test.sh が画面を録画する（build/ui-ipad.mp4）。回す直前に時刻を出力するので、録画と照らし合わせる

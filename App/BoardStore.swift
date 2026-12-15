@@ -201,6 +201,38 @@ final class BoardStore: ObservableObject {
 
     // MARK: レイアウト
 
+    // MARK: トレイ
+
+    /// トレイの項目をタップしたとき: 中身を配置しているグループがあればその中（グループのマスに近い空き）、
+    /// なければホームの最初の空きマスに置く。置けなければ false
+    func addFromTray(_ entry: TrayEntry, orientation: BoardOrientation) -> Bool {
+        let item = entry.makeItem()
+        var page = board.slots(for: orientation)
+        let layout = board.layout
+        if let slot = editingGroupSlot, var group = page[slot], group.kind == .group {
+            guard let free = GridDrop.nearestFreeSlots(around: slot, occupied: Set(group.children.keys), layout: layout).first
+            else { return false }
+            group.children[free] = item
+            page[slot] = group
+        } else {
+            guard let free = (0..<layout.capacity).first(where: { page[$0] == nil }) else { return false }
+            page[free] = item
+        }
+        board.setSlots(page, for: orientation)
+        loadTrayIcon(entry, for: item.id)
+        return true
+    }
+
+    /// トレイのアプリを置いた後、App Store のアイコンを取ってきて差し替える（取れなければシンボルのまま）
+    func loadTrayIcon(_ entry: TrayEntry, for id: UUID) {
+        guard let app = entry.app else { return }
+        Task {
+            guard let file = await IconService.icon(for: app) else { return }
+            var b = board
+            if b.setIcon(file, forItem: id) { board = b }
+        }
+    }
+
     /// 行列数を変更（縦と横で共通。iPad の横画面の配置も一緒に移す）。どちらかが収まらない場合は変えずに false。
     func applyLayout(_ new: GridLayout) -> Bool {
         var b = board

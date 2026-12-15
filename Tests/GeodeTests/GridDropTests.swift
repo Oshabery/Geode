@@ -60,4 +60,22 @@ final class GridDropTests: XCTestCase {
         XCTAssertFalse(GridDrop.merge(&slots, moving: 0, onto: 4, layout: layout))
         XCTAssertEqual(slots[0]?.name, "A")
     }
+
+    /// トレイから置いたアイテムのアイコン画像は、どこにあっても（グループの中、横の並び）ID で差し替わる
+    func testSetIconFindsTheItemAnywhere() {
+        var board = Board()
+        let top = action("top"), inner = action("inner"), side = action("side")
+        var group = LaunchItem(kind: .group, name: "G")
+        group.children = [2: inner]
+        board.slots = [0: top, 1: group]
+        board.setSlots([5: side], for: .landscape)
+
+        XCTAssertTrue(board.setIcon("a.png", forItem: top.id))
+        XCTAssertTrue(board.setIcon("b.png", forItem: inner.id))
+        XCTAssertTrue(board.setIcon("c.png", forItem: side.id))
+        XCTAssertFalse(board.setIcon("d.png", forItem: UUID()))
+        XCTAssertEqual(board.slots[0]?.iconFile, "a.png")
+        XCTAssertEqual(board.slots[1]?.children[2]?.iconFile, "b.png")
+        XCTAssertEqual(board.slots(for: .landscape)[5]?.iconFile, "c.png")
+    }
 }

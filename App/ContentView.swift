@@ -104,6 +104,8 @@ struct ContentView: View {
             }
             Button { editing.toggle() } label: {
                 Image(systemName: editing ? "checkmark" : "pencil").font(.title3).frame(width: 44, height: 44)
+                    // 編集中は丸が UI の色で塗られるので、チェックは白で描く（同じ色だとチェックが見えなかった）
+                    .foregroundStyle(editing ? AnyShapeStyle(Color.white) : AnyShapeStyle(.tint))
             }
             .styledCircleGlass(tint: editing ? tint ?? .accentColor : nil, interactive: true)
             .accessibilityLabel(editing ? "編集を完了" : "編集")
@@ -138,6 +140,17 @@ struct ContentView: View {
                 DockBar(editing: editing)
             }
         }
+        .overlay(alignment: .bottom) { tray }
+    }
+
+    /// 編集モードの下に出す、アプリのトレイ（マスへドラッグ、またはタップで空きマスに置く）
+    @ViewBuilder
+    private var tray: some View {
+        if editing {
+            AppTray(orientation: orientation)
+                .padding(.bottom, 8)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
     }
 
     @ViewBuilder
@@ -165,6 +178,8 @@ struct ContentView: View {
                     .allowsHitTesting(!store.groupLayerOpen)
                     .animation(.easeOut(duration: 0.2), value: store.groupLayerOpen)
             }
+            // トレイはウィンドウ側（持った向きの下）に出す。マスへのドラッグは iOS のドラッグ＆ドロップなので、回したキャンバスにも落とせる
+            .overlay(alignment: .bottom) { tray }
         }
     }
 

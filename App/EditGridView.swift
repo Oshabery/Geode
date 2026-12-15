@@ -39,6 +39,10 @@ struct EditGridView: View {
     /// 落とし先の上で少し止まると、入れ替えではなく「グループに入れる / 新しいグループを作る」になる
     @State private var mergeSlot: Int?
     @State private var dwellTask: Task<Void, Never>?
+    /// トレイのアプリをドラッグして、指の下にあるマス（置ける場所のときだけ）
+    @State private var trayHover: Int?
+    /// 2 本指のピンチで行・列を変えている間（その間はアイコンのドラッグを止める）
+    @State private var pinching = false
     /// 重ねて「グループに入れる」に切り替わるまで、落とし先の上で止まる時間（iPhone のフォルダと同じ考え方）
     private static let mergeDwell: Duration = .milliseconds(450)
     /// iPad: グリッドは端末に対して動かさず、アイコンだけを持った向きに回す（iPhone では 0）
@@ -115,8 +119,8 @@ struct EditGridView: View {
             ZStack {
                 Color.clear
                 if showGridLines { GridLines(metrics: metrics) }
-                // 落とし先のマス: 枠で示す（重ねてグループに入れるときは太い枠）
-                if dragFrom != nil, let hover = hoverSlot {
+                // 落とし先のマス: 枠で示す（重ねてグループに入れるときは太い枠）。トレイからのドラッグも同じ
+                if let hover = dragFrom != nil ? hoverSlot : trayHover {
                     iconShape(metrics.tile + 12)
                         .fill(Color.accentColor.opacity(mergeSlot == hover ? 0.22 : 0.12))
                         .overlay {
@@ -147,9 +151,115 @@ struct EditGridView: View {
                             .zIndex(1)
                     }
                 }
+                // 行と列の取っ手（ホームのときだけ。グリッドの右端に列、下端に行）
+                if !isGroupLayer && !iconsHidden && dragFrom == nil {
+                    sizeHandles(metrics: metrics, bounds: geo.size)
+                }
             }
             .coordinateSpace(name: "editgrid")
+            // 2 本指のピンチで行・列を変える（横に広げると列が減ってアイコンが大きく、縦なら行）
+            .background {
+                PinchReader(enabled: !isGroupLayer && target == nil && createSlot == nil,
+                            onBegin: beginPinch, onStep: pinchStep, onEnd: { pinching = false })
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(isGroupLayer ? "geode-edit-group-grid" : "geode-edit-grid")
         }
+    }
+
+    // MARK: 行と列（取っ手・ピンチ）
+
+    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+    private var columnRange: ClosedRange<Int> { isPad ? Board.padColumns : 2...5 }
+    private var rowRange: ClosedRange<Int> { isPad ? Board.padRows : 3...8 }
+
+    /// グリッドの右端（列）と下端（行）に取っ手を出す
+    @ViewBuilder
+    private func sizeHandles(metrics: GridMetrics, bounds: CGSize) -> some View {
+        let first = metrics.center(0), last = metrics.center(layout.capacity - 1)
+        GridSizeHandle(axis: .columns, count: layout.columns, range: columnRange,
+                       pitch: metrics.tile + metrics.gapX, iconAngle: iconAngle) { changeLayout(columns: $0) }
+            .position(x: min(bounds.width - 22, last.x + metrics.cellSize.width / 2 + 6), y: (first.y + last.y) / 2)
+        GridSizeHandle(axis: .rows, count: layout.rows, range: rowRange,
+                       pitch: metrics.cellSize.height + metrics.gapY, iconAngle: iconAngle) { changeLayout(rows: $0) }
+            .position(x: (first.x + last.x) / 2, y: min(bounds.height - 22, last.y + metrics.cellSize.height / 2 + 6))
+    }
+
+    /// 行・列を変える（縦と横の並びの両方を移す）。収まらないときは変えずにエラーの触覚
+    @discardableResult
+    private func changeLayout(columns: Int? = nil, rows: Int? = nil) -> Bool {
+        var new = layout
+        if let columns { new.columns = min(max(columns, columnRange.lowerBound), columnRange.upperBound) }
+        if let rows { new.rows = min(max(rows, rowRange.lowerBound), rowRange.upperBound) }
+        guard new != layout else { return true }
+        var ok = false
+        withAnimation(.snappy(duration: 0.3)) { ok = store.applyLayout(new) }
+        if ok {
+            UISelectionFeedbackGenerator().selectionChanged()
+        } else {
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+        }
+        return ok
+    }
+
+    private func beginPinch() {
+        pinching = true
+        dwellTask?.cancel()
+        withAnimation(.snappy) {
+            dragFrom = nil
+            dragOffset = .zero
+            hoverSlot = nil
+            mergeSlot = nil
+        }
+    }
+
+    /// ピンチで 1 段広げる（delta > 0）と、その方向の数を 1 つ減らしてアイコンを大きくする。すぼめると増やす
+    private func pinchStep(columns: Bool, delta: Int) {
+        if columns {
+            changeLayout(columns: layout.columns - delta)
+        } else {
+            changeLayout(rows: layout.rows - delta)
+        }
+    }
+
+    // MARK: トレイから置く
+
+    /// トレイのアプリを置けるマスか: 空きマス、グループ（ホームのとき。中に入る）、グループの中身の配置ではグループ自身のマス
+    private func acceptsTray(_ slot: Int) -> Bool {
+        if slot == reservedSlot { return true }
+        guard let item = slots[slot] else { return true }
+        return item.kind == .group && !isGroupLayer
+    }
+
+    private func trayTargeted(_ slot: Int, _ on: Bool) {
+        if on && acceptsTray(slot) {
+            if trayHover != slot { UISelectionFeedbackGenerator().selectionChanged() }
+            withAnimation(.snappy(duration: 0.2)) { trayHover = slot }
+        } else if trayHover == slot {
+            withAnimation(.snappy(duration: 0.2)) { trayHover = nil }
+        }
+    }
+
+    /// トレイから落とされた: 空きマスならそこへ、グループならその中（グループのマスに近い空き）へ置く
+    private func dropFromTray(_ payloads: [String], at slot: Int) -> Bool {
+        trayHover = nil
+        guard acceptsTray(slot), let payload = payloads.first, let entry = TrayEntry.entry(for: payload) else { return false }
+        let item = entry.makeItem()
+        if slot == reservedSlot {
+            guard let free = GridDrop.nearestFreeSlots(around: slot, occupied: Set(slots.keys), layout: layout).first
+            else { return false }
+            slots[free] = item
+        } else if var group = slots[slot] {
+            guard let free = GridDrop.nearestFreeSlots(around: slot, occupied: Set(group.children.keys), layout: layout).first
+            else { return false }
+            group.children[free] = item
+            slots[slot] = group
+        } else {
+            slots[slot] = item
+        }
+        store.loadTrayIcon(entry, for: item.id)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        return true
     }
 
     private func deleteButton(_ slot: Int, _ item: LaunchItem) -> some View {
@@ -248,6 +358,8 @@ struct EditGridView: View {
                 .rotationEffect(.degrees(iconAngle))
                 .contentShape(Rectangle())
                 .onTapGesture { onReservedTap?() }
+                .dropDestination(for: String.self) { items, _ in dropFromTray(items, at: slot) }
+                                 isTargeted: { trayTargeted(slot, $0) }
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
                 .accessibilityHint("グループの名前とアイコンを編集")
@@ -274,6 +386,7 @@ struct EditGridView: View {
                 .gesture(
                     DragGesture(minimumDistance: 8, coordinateSpace: .named("editgrid"))
                         .onChanged { v in
+                            guard !pinching else { return }
                             if dragFrom != slot {
                                 // 持ち上げた: 触覚で知らせる
                                 dragFrom = slot
@@ -283,9 +396,14 @@ struct EditGridView: View {
                             updateHover(metrics.slot(at: v.location), from: slot)
                         }
                         .onEnded { v in
+                            // ピンチに切り替わったときは何もしない
+                            guard dragFrom == slot else { return }
                             endDrag(from: slot, at: metrics.slot(at: v.location))
                         }
                 )
+                // トレイのアプリをグループに落とすと、中に入る
+                .dropDestination(for: String.self) { items, _ in dropFromTray(items, at: slot) }
+                                 isTargeted: { trayTargeted(slot, $0) }
         } else {
             // 空きマス: アイコンと同じ角丸のガラスタイル + 中央に＋
             Button {
@@ -308,6 +426,171 @@ struct EditGridView: View {
                 }
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("空きマス")
+            .accessibilityIdentifier("empty-slot-\(slot)")
+            // トレイのアプリをここへ落とすと置ける
+            .dropDestination(for: String.self) { items, _ in dropFromTray(items, at: slot) }
+                             isTargeted: { trayTargeted(slot, $0) }
+        }
+    }
+}
+
+/// 行・列を変える取っ手。「＋」「−」で 1 つずつ、取っ手を引っぱると 1 マス分ごとに増減する（列は右へ、行は下へで増える）
+struct GridSizeHandle: View {
+    enum Axis { case columns, rows }
+    let axis: Axis
+    let count: Int
+    let range: ClosedRange<Int>
+    /// 1 マス分の移動量（これだけ引っぱると 1 つ増減）
+    let pitch: CGFloat
+    /// iPad: 数字だけ持った向きで読めるように回す
+    var iconAngle: Double = 0
+    let change: (Int) -> Bool
+    @State private var start: Int?
+
+    private var name: String { axis == .columns ? "列" : "行" }
+    private var key: String { axis == .columns ? "columns" : "rows" }
+
+    private func button(_ symbol: String, _ label: String, id: String, to value: Int, disabled: Bool) -> some View {
+        Button { _ = change(value) } label: {
+            Image(systemName: symbol)
+                .font(.callout.weight(.semibold))
+                .frame(width: 34, height: 34)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.tint)
+        .disabled(disabled)
+        .opacity(disabled ? 0.35 : 1)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(id)
+    }
+
+    var body: some View {
+        let layout = axis == .columns ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        let plus = button("plus", "\(name)を増やす", id: "grid-\(key)-plus", to: count + 1, disabled: count >= range.upperBound)
+        let minus = button("minus", "\(name)を減らす", id: "grid-\(key)-minus", to: count - 1, disabled: count <= range.lowerBound)
+        let number = Text("\(count)")
+            .font(.caption.monospacedDigit().weight(.semibold))
+            .frame(width: 34, height: 20)
+            .rotationEffect(.degrees(iconAngle))
+            .accessibilityLabel("\(name)の数 \(count)")
+        layout {
+            if axis == .columns {
+                plus
+                number
+                minus
+            } else {
+                minus
+                number
+                plus
+            }
+        }
+        .glass(in: Capsule(), interactive: true)
+        // 取っ手を引っぱる: 1 マス分ごとに 1 つ増減（列は右、行は下へ引くと増える）
+        .gesture(DragGesture(minimumDistance: 6).onChanged { v in
+            if start == nil { start = count }
+            let distance = axis == .columns ? v.translation.width : v.translation.height
+            let target = min(max((start ?? count) + Int((distance / max(pitch, 1)).rounded()), range.lowerBound),
+                             range.upperBound)
+            if target != count { _ = change(target) }
+        }.onEnded { _ in start = nil })
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// 2 本指のピンチを読む（UIKit）。指 2 本の並びが横なら列、縦なら行。1.3 倍ごとに 1 段。
+/// ウィンドウに付けて、グリッドの範囲の中で始まったピンチだけを受ける（ほかのタッチは邪魔しない）
+struct PinchReader: UIViewRepresentable {
+    var enabled: Bool
+    let onBegin: () -> Void
+    /// delta > 0: 広げた（その方向の数を減らす）、delta < 0: すぼめた
+    let onStep: (_ columns: Bool, _ delta: Int) -> Void
+    let onEnd: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> AnchorView {
+        let view = AnchorView()
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        view.coordinator = context.coordinator
+        context.coordinator.parent = self
+        return view
+    }
+
+    func updateUIView(_ view: AnchorView, context: Context) {
+        context.coordinator.parent = self
+    }
+
+    static func dismantleUIView(_ view: AnchorView, coordinator: Coordinator) {
+        coordinator.detach()
+    }
+
+    final class AnchorView: UIView {
+        weak var coordinator: Coordinator?
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            coordinator?.attach(to: self)
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var parent: PinchReader?
+        private weak var anchor: UIView?
+        private var recognizer: UIPinchGestureRecognizer?
+        private var columns = true
+        private var applied = 0
+
+        func attach(to anchor: UIView) {
+            detach()
+            guard let window = anchor.window else { return }
+            self.anchor = anchor
+            let recognizer = UIPinchGestureRecognizer(target: self, action: #selector(handle(_:)))
+            recognizer.cancelsTouchesInView = false
+            recognizer.delaysTouchesBegan = false
+            recognizer.delaysTouchesEnded = false
+            recognizer.delegate = self
+            window.addGestureRecognizer(recognizer)
+            self.recognizer = recognizer
+        }
+
+        func detach() {
+            if let recognizer { recognizer.view?.removeGestureRecognizer(recognizer) }
+            recognizer = nil
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard parent?.enabled == true, let anchor, let window = anchor.window else { return false }
+            // シート（設定・編集画面）が開いている間は受けない
+            if window.rootViewController?.presentedViewController != nil { return false }
+            return anchor.bounds.contains(touch.location(in: anchor))
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+        @objc private func handle(_ recognizer: UIPinchGestureRecognizer) {
+            guard let anchor, let parent else { return }
+            switch recognizer.state {
+            case .began:
+                applied = 0
+                if recognizer.numberOfTouches >= 2 {
+                    let a = recognizer.location(ofTouch: 0, in: anchor), b = recognizer.location(ofTouch: 1, in: anchor)
+                    columns = abs(a.x - b.x) >= abs(a.y - b.y)
+                }
+                parent.onBegin()
+            case .changed:
+                let steps = Int((log(max(recognizer.scale, 0.01)) / log(1.3)).rounded(.towardZero))
+                if steps != applied {
+                    parent.onStep(columns, steps - applied)
+                    applied = steps
+                }
+            case .ended, .cancelled, .failed:
+                parent.onEnd()
+            default:
+                break
+            }
         }
     }
 }

@@ -132,6 +132,31 @@ struct Board: Codable {
         return result
     }
 
+    /// ID のアイテム（グループの中、縦・横の並びのどちらでも）のアイコン画像を差し替える。見つかったら true
+    @discardableResult
+    mutating func setIcon(_ file: String, forItem id: UUID) -> Bool {
+        var found = Self.setIcon(file, forItem: id, in: &slots)
+        if var landscape = landscapeSlots {
+            if Self.setIcon(file, forItem: id, in: &landscape) { found = true }
+            landscapeSlots = landscape
+        }
+        return found
+    }
+
+    private static func setIcon(_ file: String, forItem id: UUID, in slots: inout [Int: LaunchItem]) -> Bool {
+        var found = false
+        for key in Array(slots.keys) {
+            guard var item = slots[key] else { continue }
+            if item.id == id {
+                item.iconFile = file
+                found = true
+            }
+            if !item.children.isEmpty, setIcon(file, forItem: id, in: &item.children) { found = true }
+            slots[key] = item
+        }
+        return found
+    }
+
     func find(_ id: UUID) -> LaunchItem? {
         for item in topLevelItems {
             if item.id == id { return item }
