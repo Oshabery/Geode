@@ -6,8 +6,12 @@ final class GridMetricsTests: XCTestCase {
     private let size = CGSize(width: 390, height: 700)
     private let layout = GridLayout(columns: 3, rows: 6)
 
-    private func metrics(offsetY: Double = 0, iconScale: Double = 1, labels: Bool = true) -> GridMetrics {
-        GridMetrics(size: size, layout: layout, showLabels: labels, gapX: 12, gapY: 12,
+    /// 上下に余裕のある並び（幅で大きさが決まる）
+    private let shortLayout = GridLayout(columns: 3, rows: 4)
+
+    private func metrics(offsetY: Double = 0, iconScale: Double = 1, labels: Bool = true,
+                         layout: GridLayout? = nil) -> GridMetrics {
+        GridMetrics(size: size, layout: layout ?? self.layout, showLabels: labels, gapX: 12, gapY: 12,
                     iconScale: iconScale, labelSpacing: 8, outerMargin: 12, offsetY: offsetY)
     }
 
@@ -42,16 +46,28 @@ final class GridMetricsTests: XCTestCase {
 
     func testVerticalOffsetStaysInsideTheArea() {
         for offset in [-1000.0, -50, 0, 50, 1000] {
-            let rect = metrics(offsetY: offset, iconScale: 0.6).latticeRect
+            let rect = metrics(offsetY: offset, layout: shortLayout).latticeRect
             XCTAssertGreaterThanOrEqual(rect.minY, -0.5, "offset \(offset)")
             XCTAssertLessThanOrEqual(rect.maxY, size.height + 0.5, "offset \(offset)")
         }
     }
 
     func testVerticalOffsetMovesTheGrid() {
-        let centred = metrics(iconScale: 0.6).latticeRect.minY
-        let moved = metrics(offsetY: 20, iconScale: 0.6).latticeRect.minY
+        let centred = metrics(layout: shortLayout).latticeRect.minY
+        let moved = metrics(offsetY: 20, layout: shortLayout).latticeRect.minY
         XCTAssertEqual(moved - centred, 20, accuracy: 0.5)
+    }
+
+    /// アイコンの大きさを変えても、グリッド（格子の大きさ・マスの中心）は変わらず、アイコンだけが縮む
+    func testIconScaleKeepsTheGrid() {
+        let full = metrics()
+        let small = metrics(iconScale: 0.5)
+        XCTAssertEqual(small.latticeRect, full.latticeRect)
+        for slot in 0..<layout.capacity {
+            XCTAssertEqual(small.center(slot), full.center(slot), "slot \(slot)")
+        }
+        XCTAssertEqual(small.tile, full.tile * 0.5, accuracy: 0.5)
+        XCTAssertEqual(small.slotSide, full.tile, accuracy: 0.01)
     }
 }
 

@@ -178,11 +178,11 @@ struct EditGridView: View {
     private func sizeHandles(metrics: GridMetrics, bounds: CGSize) -> some View {
         let first = metrics.center(0), last = metrics.center(layout.capacity - 1)
         GridSizeHandle(axis: .columns, count: layout.columns, range: columnRange,
-                       pitch: metrics.tile + metrics.gapX, iconAngle: iconAngle) { changeLayout(columns: $0) }
-            .position(x: min(bounds.width - 22, last.x + metrics.cellSize.width / 2 + 6), y: (first.y + last.y) / 2)
+                       pitch: metrics.pitch.width, iconAngle: iconAngle) { changeLayout(columns: $0) }
+            .position(x: min(bounds.width - 22, last.x + metrics.slotSize.width / 2 + 6), y: (first.y + last.y) / 2)
         GridSizeHandle(axis: .rows, count: layout.rows, range: rowRange,
-                       pitch: metrics.cellSize.height + metrics.gapY, iconAngle: iconAngle) { changeLayout(rows: $0) }
-            .position(x: (first.x + last.x) / 2, y: min(bounds.height - 22, last.y + metrics.cellSize.height / 2 + 6))
+                       pitch: metrics.pitch.height, iconAngle: iconAngle) { changeLayout(rows: $0) }
+            .position(x: (first.x + last.x) / 2, y: min(bounds.height - 22, last.y + metrics.slotSize.height / 2 + 6))
     }
 
     /// 行・列を変える（縦と横の並びの両方を移す）。収まらないときは変えずにエラーの触覚

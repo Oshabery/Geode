@@ -7,7 +7,11 @@ import SwiftUI
 /// アイコンは正方形なので、縦横のうち余裕のある方向では端までの距離が設定値より広くなる。
 struct GridMetrics {
     let layout: GridLayout
-    let tile: CGFloat          // アイコン 1 辺
+    let tile: CGFloat          // アイコン 1 辺（アイコンの大きさの設定を掛けたもの）
+    /// マス（ボックス）の基準になるアイコンの 1 辺（アイコンの大きさ 100% のとき）。
+    /// アイコンの大きさを変えてもこれは変わらないので、グリッド全体の大きさと位置は動かず、
+    /// アイコンだけがマスの中心を基準に大きく・小さくなる（ユーザーの指定）
+    let slotSide: CGFloat
     let labelHeight: CGFloat   // アイコン下の間隔 + アプリ名の高さ（非表示なら 0）
     let gapX: CGFloat          // 横方向のアイコン同士の間隔
     let gapY: CGFloat          // 縦方向のアイコン同士の間隔
@@ -17,7 +21,8 @@ struct GridMetrics {
     private static let minTile: CGFloat = 24
 
     /// - gapX / gapY: アイコン同士の間隔 (pt)
-    /// - iconScale: 収まる最大サイズに対する倍率 (0.4...1)。小さくしても間隔は変えず、格子全体が中央に縮む
+    /// - iconScale: 収まる最大サイズに対する倍率 (0.4...1)。グリッド（マスの大きさ・位置・線）は変えず、
+    ///   アイコンだけを各マスの中心を基準に縮める
     /// - labelSpacing: アイコンとアプリ名の間隔 (pt)
     /// - outerMargin: 表示領域の端から最低限あける距離 (pt)
     /// - offsetY: 格子全体を上下にずらす量 (pt、+ で下)。空いている高さの分までしか動かない
@@ -38,8 +43,10 @@ struct GridMetrics {
 
         let byWidth = (size.width - 2 * mX - (cols - 1) * gx) / cols
         let byHeight = (size.height - 2 * mY - (rows - 1) * gy) / rows - label
-        let side = max(min(byWidth, byHeight) * scale, Self.minTile)
-        tile = side
+        // マスはアイコン 100% の大きさで割り付ける（アイコンの大きさの設定ではグリッドを変えない）
+        let side = max(min(byWidth, byHeight), Self.minTile)
+        slotSide = side
+        tile = max(side * scale, min(Self.minTile, side))
         self.gapX = gx      // 引数と同名なので self. が必要
         self.gapY = gy
         // 格子を中央に置く
@@ -50,19 +57,26 @@ struct GridMetrics {
         marginY = centeredY + min(max(CGFloat(offsetY), -room), room)
     }
 
+    /// 1 マスに描く中身（アイコン + アプリ名）の大きさ。マスの中心に置く
     var cellSize: CGSize { CGSize(width: tile, height: tile + labelHeight) }
 
-    /// 格子全体（各アイコンの周りに間隔の半分ずつを含めた「ボックス」の集まり）
+    /// 1 マス（ボックス）の大きさ。アイコンの大きさでは変わらない
+    var slotSize: CGSize { CGSize(width: slotSide, height: slotSide + labelHeight) }
+
+    /// 隣のマスまでの距離（横・縦）
+    var pitch: CGSize { CGSize(width: slotSize.width + gapX, height: slotSize.height + gapY) }
+
+    /// 格子全体（各マスの周りに間隔の半分ずつを含めた「ボックス」の集まり）
     var latticeRect: CGRect {
         CGRect(x: marginX - gapX / 2, y: marginY - gapY / 2,
-               width: CGFloat(layout.columns) * (tile + gapX),
-               height: CGFloat(layout.rows) * (cellSize.height + gapY))
+               width: CGFloat(layout.columns) * pitch.width,
+               height: CGFloat(layout.rows) * pitch.height)
     }
 
     func center(_ slot: Int) -> CGPoint {
         let c = CGFloat(slot % layout.columns), r = CGFloat(slot / layout.columns)
-        return CGPoint(x: marginX + c * (tile + gapX) + tile / 2,
-                       y: marginY + r * (cellSize.height + gapY) + cellSize.height / 2)
+        return CGPoint(x: marginX + c * pitch.width + slotSize.width / 2,
+                       y: marginY + r * pitch.height + slotSize.height / 2)
     }
 
     /// 格子の外側でも、この距離までは一番近いマスに当たったとみなす (pt)。
@@ -73,8 +87,8 @@ struct GridMetrics {
     func slot(at p: CGPoint) -> Int? {
         let rect = latticeRect
         guard rect.insetBy(dx: -Self.edgeHitSlop, dy: -Self.edgeHitSlop).contains(p) else { return nil }
-        let c = Int(((p.x - rect.minX) / (tile + gapX)).rounded(.down))
-        let r = Int(((p.y - rect.minY) / (cellSize.height + gapY)).rounded(.down))
+        let c = Int(((p.x - rect.minX) / pitch.width).rounded(.down))
+        let r = Int(((p.y - rect.minY) / pitch.height).rounded(.down))
         return min(max(r, 0), layout.rows - 1) * layout.columns + min(max(c, 0), layout.columns - 1)
     }
 }
@@ -181,8 +195,8 @@ struct GridLines: View {
     private var path: Path {
         Path { p in
             let rect = metrics.latticeRect
-            let stepX = metrics.tile + metrics.gapX
-            let stepY = metrics.cellSize.height + metrics.gapY
+            let stepX = metrics.pitch.width
+            let stepY = metrics.pitch.height
             for c in 1..<max(metrics.layout.columns, 2) {
                 let x = rect.minX + CGFloat(c) * stepX
                 p.move(to: CGPoint(x: x, y: rect.minY))
@@ -246,7 +260,8 @@ struct TileView: View {
         Text(item.name)
             .font(.caption.weight(Theme.weight(labelWeight)))
             .lineLimit(1)
-            .frame(width: metrics.tile, height: metrics.labelHeight, alignment: .bottom)
+            // 名前はマスの幅まで使う（アイコンを小さくしても名前が切れやすくならないように）
+            .frame(width: metrics.slotSide, height: metrics.labelHeight, alignment: .bottom)
     }
 }
 
@@ -465,7 +480,7 @@ struct LauncherGridView: View {
         let a = metrics.center(origin), b = metrics.center(slot)
         let vx = b.x - a.x, vy = b.y - a.y
         let length = max(sqrt(vx * vx + vy * vy), 1)
-        let step = ((metrics.tile + metrics.gapX) + (metrics.cellSize.height + metrics.gapY)) / 2
+        let step = (metrics.pitch.width + metrics.pitch.height) / 2
         let travel = step * Self.entranceTravelPerUnit * CGFloat(distance)
         // 隣のマス（距離 1）は遅れなしで出だしを速く保ち、それより遠いものだけ遅らせる
         return (max(distance - 1, 0) * Self.entranceDelayPerUnit,
