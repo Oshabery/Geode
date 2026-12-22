@@ -108,6 +108,7 @@ xcodebuild -project Geode.xcodeproj -scheme Geode -destination 'generic/platform
 - ビルドやテストが通っていない状態のときは、PR のリンクを渡す前にそのことを先に伝える
 - マージされたら、作業ブランチを同じ名前のまま最新の `main` から作り直して作業を続ける（Mac はブランチを切り替えずに pull を続けられる）
 - CI は作業ブランチ（`claude/**`）への push でも動く（`claude/` からの PR では二重に動かさない）。push のあとは CI の結果を確認し、失敗していればユーザーに伝える
+- push で動くのはビルドとユニットテストだけ。UI テストは GitHub の Actions の「Run workflow」から手動で動かす（ユーザーの指定。非公開にすると Mac の実行時間が無料枠から引かれ、UI テストは 1 回約 35 分かかるため）。お金がかからないようにしたい（ユーザーの指定）ので、CI を増やすときは先に相談する。UI テストの確認は Mac の `./sync.sh test` / `./sync.sh test-ipad` でもできる
 
 ## 作業の進め方
 
