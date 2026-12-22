@@ -109,7 +109,7 @@ struct AppTray: View {
                 }
                 .padding(14)
                 .frame(maxWidth: 560)
-                .glass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .glass(in: RoundedRectangle(cornerRadius: GlassRules.Radius.panel, style: .continuous))
                 .frame(maxWidth: .infinity)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
