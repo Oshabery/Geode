@@ -6,6 +6,16 @@ URL スキームでアプリを起動する iPhone / iPad 用ランチャー（L
 
 Xcode プロジェクトは XcodeGen で生成する。`Geode.xcodeproj` と `Config/` は生成物で git 管理外なので、直接編集しない。設定は `project.yml` を変える。
 
+Mac の作業コピーでは、作者のほかのアプリと同じく `./sync.sh` を入口にする（作業ブランチを開いたまま pull → Team ID の用意 → `xcodegen` → 目的の処理。中身は `tools/update.sh` と `tools/test.sh` を呼ぶだけで、両方とも残す）。
+
+- `./sync.sh`: 取り込んで Xcode で開く
+- `./sync.sh build`: シミュレータ向けにビルド（署名なし）
+- `./sync.sh test`: iPhone のシミュレータでユニットテストと UI テスト（CI と同じ手順）
+- `./sync.sh test-ipad`: iPad のシミュレータでユニットテストと iPad の回転の UI テスト（録画つき）
+- 結果は `build/` に残る。ユーザーに確かめてもらうときは `cd /Users/oshabery_mbp/Oshabery_Local/開発/Geode && ./sync.sh test` のように渡す
+
+`xcodegen` を直接実行してもよい（Team ID が無いと署名エラーになるので、通常は `./sync.sh`）。
+
 ```bash
 xcodegen
 ```
@@ -15,7 +25,7 @@ xcodebuild -project Geode.xcodeproj -scheme Geode -destination 'generic/platform
 ```
 
 - ファイルを追加・削除・改名したとき、`project.yml` を変えたときは `xcodegen` を再実行する
-- 実機の署名は `Local.xcconfig`（git 管理外）の `DEVELOPMENT_TEAM` から読む。無い・空だと Team が None になり署名エラーになる。`./tools/update.sh` が git pull、Team ID の自動検出と保存、`xcodegen` をまとめて行うので、通常はこれを使う
+- 実機の署名は `Local.xcconfig`（git 管理外）の `DEVELOPMENT_TEAM` から読む。無い・空だと Team が None になり署名エラーになる。`./tools/update.sh` が git pull、Team ID の自動検出と保存、`xcodegen` をまとめて行う（`./sync.sh` が最初に呼ぶ）
 - Bundle ID は `com.oshabery.geode` / `com.oshabery.geode.widget`、App Group は `group.com.oshabery.geode`。App Group は `project.yml` と `Shared/Models.swift` の `SharedStorage.appGroup` を必ず一致させる
 - 対応端末は iPhone と iPad（`TARGETED_DEVICE_FAMILY: "1,2"`）。iPhone は縦向きのみ、iPad は 4 方向すべてと Split View / Stage Manager に対応する（iPadOS 26 では縦に固定しても無視され、縮小・黒帯つきで表示されたため。CI の iPadOS 26.5 シミュレータで確認）。iPad を回したときの見せ方は下の「iPad の縦と横」。iPad では設定の列を 8、行を 10 まで増やせる
 - **iPad の縦と横（ユーザーの指定）**: グリッド（マス目・行と列）と背景は、端末を回してもガラス面に貼り付いたように動かさない。行と列は縦横で共通（`Board.layout`）で、アイコンの並びだけが縦と横で別（`Board.landscapeSlots`、Optional。横で最初に編集するまでは縦と同じ並び）。アイコン（と名前）は持った向きで読めるように回る（環境値 `geodeIconAngle` を `GridCells` と編集画面のタイルが使う。ドラッグの移動量は回さない）。上の「設定」「編集」ボタンはウィンドウ側にあり、持った向きの上の角へ移る（グループを開いている間は隠す）。グリッドは、ボタンがどの辺にも来うるので四辺ともボタンとステータスバーの分を空ける。向きは `CanvasOrientation.isLandscape`（ウィンドウが端末に対して 90° 回っているか）で決め、表示・タッチ・編集・一括配置は `Board.slots(for:)` / `setSlots(_:for:)` を通す。行と列の変更（`Board.changeLayout`）は縦と横の両方の並びを移し、どちらかが収まらなければ変えない。ウィジェットは縦の並びを使う。向きが変わると編集中の状態は作り直し、開いているグループは閉じる。通常モードのアイコンはアイテムの ID で識別し、並びの切り替えで新しいマスへ動く。左右どちらの横向きでも同じ横の並びを使うので、ホームボタン（またはカメラ）の位置で見え方が 180° 変わる。以前の版（横画面で行と列を入れ替えていた頃）に保存した横の並びは `landscapeSharesGrid` が無いので使わない（データは消さずに残し、ユーザーの承認済み）
