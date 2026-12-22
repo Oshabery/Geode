@@ -87,6 +87,8 @@ extension View {
                     if let tint { shape.fill(tint.opacity(0.45)) }
                 }
             }
+            // 「コントラストを上げる」のときだけ縁に線を足す（iOS 26 以降の Liquid Glass は OS が合わせる）
+            .glassContrastEdge(in: shape)
         }
     }
 
