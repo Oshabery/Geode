@@ -105,3 +105,6 @@ xcodebuild -project Geode.xcodeproj -scheme Geode -destination 'generic/platform
 
 - 署名・証明書・プロビジョニング、Bundle ID、Entitlements・Capabilities、App Store / TestFlight への提出や配信、課金、保存データを消す・作り直す変更は、入れる前に内容を説明してユーザーの承認を得る
 - ユーザーは設定で調整できることを好む。見た目の値を決め打ちにする前に、設定項目にするか検討する
+
+## 共通ライブラリ
+- 作者のプロジェクト共通のルールとトンマナは、別の private リポジトリ claude-library にある。読めるセッションでは、作業を始める前にその `AGENTS.md` から読む。食い違うときは、このファイルの決まりが先
