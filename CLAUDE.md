@@ -12,7 +12,7 @@ Mac の作業コピーでは、作者のほかのアプリと同じく `./sync.s
 - `./sync.sh build`: シミュレータ向けにビルド（署名なし）
 - `./sync.sh test`: iPhone のシミュレータでユニットテストと UI テスト（CI と同じ手順）
 - `./sync.sh test-ipad`: iPad のシミュレータでユニットテストと iPad の回転の UI テスト（録画つき）
-- 結果は `build/` に残る。ユーザーに確かめてもらうときは `cd /Users/oshabery_mbp/Oshabery_Local/開発/Geode && ./sync.sh test` のように渡す
+- 結果は `build/` に残る。ユーザーに確かめてもらうときは Mac の Geode のフォルダで `./sync.sh test` のように渡す
 
 `xcodegen` を直接実行してもよい（Team ID が無いと署名エラーになるので、通常は `./sync.sh`）。
 
