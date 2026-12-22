@@ -33,6 +33,7 @@ struct ContentView: View {
     @AppStorage("glowMotion") private var glowMotion = true
     @AppStorage("glowMotionStrength") private var glowMotionStrength = 1.0
     @State private var editing = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showSettings = false
     /// iPad の向き（アイコンを回す角度と、縦 / 横どちらの配置を出すか）
     @ObservedObject private var canvas = CanvasOrientation.shared
@@ -61,7 +62,8 @@ struct ContentView: View {
     /// 傾きの読み取りは、グローを選んでいて、設定がオンで、アプリが前面のときだけ動かす
     private func updateGlowMotion() {
         GlowMotion.shared.strength = glowMotionStrength
-        if isGlow && glowMotion && scenePhase == .active {
+        // 「視差効果を減らす」がオンの間は傾きを読まない（途中で切り替えたときも止める）
+        if isGlow && glowMotion && scenePhase == .active && !reduceMotion {
             GlowMotion.shared.start()
         } else {
             GlowMotion.shared.stop()
@@ -88,6 +90,7 @@ struct ContentView: View {
                 }
                 .buttonStyle(.plain)
                 .glass(in: Capsule(), interactive: true)
+                .glassMaterialize()
                 .accessibilityLabel("ホームの編集に戻る")
                 .accessibilityValue("\(group.name)の中身を編集中")
                 .accessibilityIdentifier("geode-editing-group")
@@ -99,11 +102,13 @@ struct ContentView: View {
                     .padding(.horizontal, 14)
                     .frame(height: 32)
                     .glass(in: Capsule())
+                    .glassMaterialize()
                     .accessibilityIdentifier("geode-editing-orientation")
                 Spacer()
             }
             Button { editing.toggle() } label: {
                 Image(systemName: editing ? "checkmark" : "pencil").font(.title3).frame(width: 44, height: 44)
+                    .contentTransition(.symbolEffect(.replace))
                     // 編集中は丸が UI の色で塗られるので、チェックは白で描く（同じ色だとチェックが見えなかった）
                     .foregroundStyle(editing ? AnyShapeStyle(Color.white) : AnyShapeStyle(.tint))
             }
@@ -112,6 +117,11 @@ struct ContentView: View {
         }
         .padding(.horizontal, 16)
         .frame(height: Self.topBarHeight)
+        // 上のボタンを 1 つのガラスのまとまりにし、編集の切り替えでガラスがつながって動くようにする。
+        // 動きは上のバーの中だけに付ける（グリッドの切り替えの動きは今のまま）
+        .glassGroup()
+        .animation(GlassRules.Motion.fluid(reduceMotion: reduceMotion), value: editing)
+        .animation(GlassRules.Motion.fluid(reduceMotion: reduceMotion), value: store.editingGroupSlot)
     }
 
     private static let topBarHeight: CGFloat = 56
@@ -235,6 +245,7 @@ struct ContentView: View {
         .onChange(of: uiStyle) { _, _ in updateGlowMotion() }
         .onChange(of: glowMotion) { _, _ in updateGlowMotion() }
         .onChange(of: glowMotionStrength) { _, _ in updateGlowMotion() }
+        .onChange(of: reduceMotion) { _, _ in updateGlowMotion() }
         .onAppear {
             updateGlowMotion()
             // UI テストで出直しの動きを録画する（-GeodeRevealLoop）: 回さずに 3 秒ごとにアイコンを隠して出し直す

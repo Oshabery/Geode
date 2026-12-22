@@ -92,6 +92,28 @@ extension View {
         }
     }
 
+    /// 並んだガラスの部品を 1 つのまとまりにする（iOS 26 以降の GlassEffectContainer）。
+    /// 止まっているときは間隔が GlassRules.Spacing.glassMerge より広いので溶け合わず、見た目は変わらない。
+    /// 出入りや形の変化のときに、ガラスどうしがつながって動く
+    @ViewBuilder
+    func glassGroup(spacing: CGFloat = GlassRules.Spacing.glassMerge) -> some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: spacing) { self }
+        } else {
+            self
+        }
+    }
+
+    /// ガラスの部品が出るとき・消えるときに、ガラスが現れる・溶けるように見せる（iOS 26 以降）
+    @ViewBuilder
+    func glassMaterialize() -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffectTransition(.materialize)
+        } else {
+            self
+        }
+    }
+
     /// アイコン専用の強調したガラス。透明度の高いガラスに、屈折した縁の光・面の映り込み・落ち影を重ねる。
     @ViewBuilder
     func iconGlass(size: CGFloat, tint: Color? = nil) -> some View {

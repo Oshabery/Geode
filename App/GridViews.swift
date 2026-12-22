@@ -223,6 +223,7 @@ struct TileView: View {
     @AppStorage("labelWeight") private var labelWeight = Theme.defaultWeight
     @AppStorage("uiStyle") private var uiStyle = UIStyle.standard.rawValue
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if let item {
@@ -241,7 +242,8 @@ struct TileView: View {
                         BadgeRing(size: metrics.tile)
                     }
                 }
-                .scaleEffect(highlighted ? 1.06 : 1)
+                // 「視差効果を減らす」がオンの間は大きくせず、白く光らせるだけにする
+                .scaleEffect(highlighted && !reduceMotion ? 1.06 : 1)
                 if metrics.labelHeight > 0 {
                     if isGlow {
                         label(item).foregroundStyle(scheme == .light ? Color.black.opacity(0.72) : Color.white.opacity(0.85))
@@ -250,7 +252,7 @@ struct TileView: View {
                     }
                 }
             }
-            .modifier(GlowParallax(enabled: isGlow && parallax))
+            .modifier(GlowParallax(enabled: isGlow && parallax && !reduceMotion))
         } else {
             Color.clear
         }
@@ -365,6 +367,7 @@ struct GroupChildAppear<Content: View>: View {
     let animation: Animation
     let content: Content
     @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(delay: Double, from: CGSize, animation: Animation, @ViewBuilder content: () -> Content) {
         self.delay = delay
@@ -375,8 +378,9 @@ struct GroupChildAppear<Content: View>: View {
 
     var body: some View {
         content
-            .offset(shown ? .zero : from)
-            .scaleEffect(shown ? 1 : 0.94)
+            // 「視差効果を減らす」がオンの間は、グループのアイコンから飛び出さずにその場でふわっと出す
+            .offset(shown || reduceMotion ? .zero : from)
+            .scaleEffect(shown || reduceMotion ? 1 : 0.94)
             .opacity(shown ? 1 : 0)
             .onAppear {
                 withAnimation(animation.delay(delay)) { shown = true }
