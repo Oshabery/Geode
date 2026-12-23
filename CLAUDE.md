@@ -117,5 +117,12 @@ xcodebuild -project Geode.xcodeproj -scheme Geode -destination 'generic/platform
 - 署名・証明書・プロビジョニング、Bundle ID、Entitlements・Capabilities、App Store / TestFlight への提出や配信、課金、保存データを消す・作り直す変更は、入れる前に内容を説明してユーザーの承認を得る
 - ユーザーは設定で調整できることを好む。見た目の値を決め打ちにする前に、設定項目にするか検討する
 
+## モデルの分担（2026-12-23 ユーザー決定）
+- 実行は Opus 5.6、助言は Fable 5.2。Claude Code は v2.1.354 以上で `/model opus`。effort はふだん medium、難しい不具合や設計の見直しは high、30分を超える大きな改修は xhigh
+- 2027-01-05 9:00（日本時間）までは、アドバイザー（`/advisor fable`）で Fable 5.2 に相談する。そのあとは `fable-reviewer`（`.claude/agents/fable-reviewer.md`）に、計画を決める前と完了を報告する前の点検を頼む
+- 始める前に1〜2文で計画を言い、大きな区切り・計画の変更・時間のかかる処理の前に短く進捗を書く
+- 他の AI の警告やメモ、前の計画は確かめる対象として扱う。細かい副作用では止まらず、報告して続ける。このファイルの承認や事前確認の決まりは今まで通り
+- テストは必要な分だけ回す。`./sync.sh test` と `./sync.sh test-ipad` を並べて走らせるときは、Mac に負荷をかけすぎない
+
 ## 共通ライブラリ
 - 作者のプロジェクト共通のルールとトンマナは、別の private リポジトリ claude-library にある。読めるセッションでは、作業を始める前にその `AGENTS.md` から読む。食い違うときは、このファイルの決まりが先
