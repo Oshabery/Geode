@@ -68,6 +68,22 @@ enum GlassRules {
         static func snappy(reduceMotion: Bool) -> Animation {
             reduceMotion ? reduced : snappySpring
         }
+
+        /// 文字や記号が入れ替わるとき（曲名、ボタンの記号など）。ぼかしながら入れ替え、
+        /// 「視差効果を減らす」では短いフェードだけにする
+        static func swap(reduceMotion: Bool) -> AnyTransition {
+            reduceMotion ? .opacity : AnyTransition(.blurReplace)
+        }
+
+        /// 動きの長さの上限（秒）。ばねの response もこの中に収める
+        enum Timing {
+            /// 押したときの反応、選択の印の移動など小さな反応
+            static let feedback: Double = 0.2
+            /// メニュー・パネル・トレイの開閉
+            static let openClose: Double = 0.3
+            /// ボタンがパネルに変わるなど、形が変わる動き
+            static let morph: Double = 0.45
+        }
     }
 
     /// 「コントラストを上げる」のときのガラスの縁
