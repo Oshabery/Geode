@@ -114,6 +114,17 @@ extension View {
         }
     }
 
+    /// 形が変わる・現れる切り替えで、近くのガラスとつないで見せる名前（iOS 26 以降）。
+    /// `glass` の後に付け、`glassGroup` の中に置く。それより前の OS では何もしない
+    @ViewBuilder
+    func glassMorphID(_ id: String, in namespace: Namespace.ID) -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffectID(id, in: namespace)
+        } else {
+            self
+        }
+    }
+
     /// アイコン専用の強調したガラス。透明度の高いガラスに、屈折した縁の光・面の映り込み・落ち影を重ねる。
     @ViewBuilder
     func iconGlass(size: CGFloat, tint: Color? = nil) -> some View {

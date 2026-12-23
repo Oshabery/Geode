@@ -50,6 +50,8 @@ struct EditGridView: View {
     /// iPad: 向きが変わったらアイコンを一度消して、ぷよっと出し直す
     @Environment(\.geodeRevealToken) private var revealToken
     @Environment(\.geodeIconsHidden) private var iconsHidden
+    /// 並べ替え・重ねる・開くの動きは共通の GlassRules.Motion にそろえる（減らす設定ではフェードだけ）
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// 空きマスの「＋」タイルの色
     private static let addColor = Theme.addColor
@@ -83,7 +85,7 @@ struct EditGridView: View {
                     .transition(.opacity)
             }
         }
-        .animation(.smooth(duration: 0.2), value: openGroup?.slot)
+        .animation(GlassRules.Motion.fluid(reduceMotion: reduceMotion), value: openGroup?.slot)
         .foregroundStyle(.tint)
         .confirmationDialog("何を作成しますか？",
                             isPresented: Binding(get: { createSlot != nil }, set: { if !$0 { createSlot = nil } }),
@@ -193,7 +195,7 @@ struct EditGridView: View {
         if let rows { new.rows = min(max(rows, rowRange.lowerBound), rowRange.upperBound) }
         guard new != layout else { return true }
         var ok = false
-        withAnimation(.snappy(duration: 0.3)) { ok = store.applyLayout(new) }
+        withAnimation(GlassRules.Motion.snappy(reduceMotion: reduceMotion)) { ok = store.applyLayout(new) }
         if ok {
             UISelectionFeedbackGenerator().selectionChanged()
         } else {
@@ -205,7 +207,7 @@ struct EditGridView: View {
     private func beginPinch() {
         pinching = true
         dwellTask?.cancel()
-        withAnimation(.snappy) {
+        withAnimation(GlassRules.Motion.snappy(reduceMotion: reduceMotion)) {
             dragFrom = nil
             dragOffset = .zero
             hoverSlot = nil
@@ -234,9 +236,9 @@ struct EditGridView: View {
     private func trayTargeted(_ slot: Int, _ on: Bool) {
         if on && acceptsTray(slot) {
             if trayHover != slot { UISelectionFeedbackGenerator().selectionChanged() }
-            withAnimation(.snappy(duration: 0.2)) { trayHover = slot }
+            withAnimation(GlassRules.Motion.snappy(reduceMotion: reduceMotion)) { trayHover = slot }
         } else if trayHover == slot {
-            withAnimation(.snappy(duration: 0.2)) { trayHover = nil }
+            withAnimation(GlassRules.Motion.snappy(reduceMotion: reduceMotion)) { trayHover = nil }
         }
     }
 
@@ -302,7 +304,7 @@ struct EditGridView: View {
         let next = (target == from || target == reservedSlot) ? nil : target
         guard next != hoverSlot else { return }
         dwellTask?.cancel()
-        withAnimation(.snappy(duration: 0.22)) {
+        withAnimation(GlassRules.Motion.snappy(reduceMotion: reduceMotion)) {
             hoverSlot = next
             mergeSlot = nil
         }
@@ -313,7 +315,7 @@ struct EditGridView: View {
         dwellTask = Task { @MainActor in
             try? await Task.sleep(for: Self.mergeDwell)
             guard !Task.isCancelled, hoverSlot == next, dragFrom == from else { return }
-            withAnimation(.snappy(duration: 0.2)) { mergeSlot = next }
+            withAnimation(GlassRules.Motion.snappy(reduceMotion: reduceMotion)) { mergeSlot = next }
             UIImpactFeedbackGenerator(style: .soft).impactOccurred()
         }
     }
@@ -321,7 +323,7 @@ struct EditGridView: View {
     /// 指を離した: 重ねていればグループに入れる / 新しいグループを作る。そうでなければ入れ替える
     private func endDrag(from slot: Int, at target: Int?) {
         dwellTask?.cancel()
-        withAnimation(.snappy) {
+        withAnimation(GlassRules.Motion.snappy(reduceMotion: reduceMotion)) {
             if let target, target == mergeSlot {
                 if GridDrop.merge(&slots, moving: slot, onto: target, layout: layout) {
                     UINotificationFeedbackGenerator().notificationOccurred(.success)

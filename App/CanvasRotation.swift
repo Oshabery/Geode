@@ -292,6 +292,8 @@ struct OrientationReveal: ViewModifier {
     var delay: Double = 0
     /// 回転の間は隠す
     var hidden = false
+    /// 「視差効果を減らす」がオンなら、ぼかし・大きさの変化・弾みをやめ、フェードだけにする
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     struct Value {
         var scale = 1.0
@@ -310,8 +312,8 @@ struct OrientationReveal: ViewModifier {
     func body(content: Content) -> some View {
         content.keyframeAnimator(initialValue: Value(), trigger: token) { view, value in
             view
-                .scaleEffect(value.scale)
-                .blur(radius: value.blur)
+                .scaleEffect(reduceMotion ? 1 : value.scale)
+                .blur(radius: reduceMotion ? 0 : value.blur)
                 .opacity(value.opacity)
         } keyframes: { _ in
             let wait = Self.hold + delay
@@ -335,8 +337,8 @@ struct OrientationReveal: ViewModifier {
         // 消えるとき: ぼけながら少し小さくなり、弾まずに消える（出てくるときの逆、同じ時間）。出てくるときはキーフレームに
         // 任せるので、隠すのをやめる変化にはアニメーションを付けない。キャンバスは別の UIHostingController の中にあり、
         // 外の withAnimation が届かないので、ここでアニメーションを付ける
-        .scaleEffect(hidden ? Self.hiddenScale : 1)
-        .blur(radius: hidden ? Self.hiddenBlur : 0)
+        .scaleEffect(hidden && !reduceMotion ? Self.hiddenScale : 1)
+        .blur(radius: hidden && !reduceMotion ? Self.hiddenBlur : 0)
         .opacity(hidden ? 0 : 1)
         .animation(hidden ? .smooth(duration: Self.duration) : nil, value: hidden)
     }

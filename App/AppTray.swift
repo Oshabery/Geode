@@ -58,6 +58,9 @@ struct AppTray: View {
     @AppStorage("trayTab") private var tab = 0
     @State private var query = ""
     @State private var message: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 開閉ボタンとトレイのガラスをつなぐ名前（iOS 26 ではボタンのガラスからトレイが広がる）
+    @Namespace private var trayGlass
 
     private var entries: [TrayEntry] {
         let all = tab == 0 ? TrayEntry.apps : TrayEntry.actions
@@ -110,25 +113,38 @@ struct AppTray: View {
                 .padding(14)
                 .frame(maxWidth: 560)
                 .glass(in: RoundedRectangle(cornerRadius: GlassRules.Radius.panel, style: .continuous))
+                .glassMorphID("trayPanel", in: trayGlass)
                 .frame(maxWidth: .infinity)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(trayTransition)
             }
         }
+        // ボタンとトレイを 1 つのガラスのまとまりにする。止まっているときは溶け合わない距離（ボタンとの間 10 より狭い 8）
+        .glassGroup(spacing: GlassRules.Spacing.s)
         .padding(.horizontal, 12)
         .onChange(of: tab) { _, _ in message = nil }
     }
 
+    /// トレイの出入り。iOS 26 ではガラスがボタンからつながって広がるので、中身はフェードだけにする。
+    /// それより前の OS はこれまでどおり下から（「視差効果を減らす」ではフェードだけ）
+    private var trayTransition: AnyTransition {
+        if #available(iOS 26.0, *) { return .opacity }
+        return reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity)
+    }
+
     private var toggleButton: some View {
         Button {
-            withAnimation(.smooth(duration: 0.25)) { open.toggle() }
+            withAnimation(GlassRules.Motion.fluid(reduceMotion: reduceMotion)) { open.toggle() }
         } label: {
             Label(open ? "トレイを閉じる" : "アプリを追加", systemImage: open ? "chevron.down" : "plus")
+                // ＋と下向きの矢印の入れ替えは、記号の入れ替えの動きで
+                .contentTransition(.symbolEffect(.replace))
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 16)
                 .frame(height: 36)
         }
         .buttonStyle(.plain)
         .glass(in: Capsule(), interactive: true)
+        .glassMorphID("trayButton", in: trayGlass)
         .accessibilityIdentifier("geode-tray-toggle")
     }
 
