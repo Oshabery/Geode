@@ -3,8 +3,8 @@ import SwiftUI
 /// iPad の小さなウィンドウ用の「スライドで選ぶ」表示（ユーザーの指定: ウィンドウを小さくすると、
 /// 行と列がウィンドウの大きさに合わせて変わり、横にスライドしてアプリを選べる）。
 /// グリッドのマスが小さくなりすぎるとき（`CompactStrip.threshold` 未満）に、普段のグリッドの代わりに出す。
-/// 並びは今のページのマスの番号順（左上から右へ、上から下へ）。行の数はウィンドウの高さで決まり、
-/// 入りきらない分は横へ続く（横にスクロール）。グループを押すと、その中身に入れ替わる（先頭の「‹」で戻る）
+/// 並びは今のページのマスの番号順（左上から右へ、上から下へ）。横長のウィンドウでは必ず 1 行（ユーザーの指定）、
+/// 縦長のウィンドウでは行の数が高さで決まる。入りきらない分は横へ続く（横にスクロール）。グループを押すと、その中身に入れ替わる（先頭の「‹」で戻る）
 enum CompactStrip {
     /// 設定「小さなウィンドウではスライドで選ぶ」（iPad。既定オン）
     static let settingKey = "compactStrip"
@@ -18,15 +18,30 @@ enum CompactStrip {
     /// アプリ名の高さ（pt）と、アイコンとの間
     static let labelHeight: CGFloat = 15
     static let labelGap: CGFloat = 3
+    /// 1 行のときのアイコンの上限（縦に余裕があれば大きくする）と、上下に最低限あける距離（pt）
+    static let singleRowIconMax: CGFloat = 84
+    static let singleRowMargin: CGFloat = 3
+    /// アイコンがこれより小さくなるなら、1 行のときはアプリ名を出さずにアイコンを大きくする（pt）
+    static let labelIconMin: CGFloat = 40
+    /// 横長のウィンドウの高さがこれより低いときは、上下の余白も使い、設定・アイコン・ページの点を横 1 列に置く（pt）
+    static let lowHeight: CGFloat = 160
 
-    /// 高さから、行の数・アイコンの大きさ・1 行の高さを決める（行の数は 1 以上）
-    static func layout(height: CGFloat, showLabels: Bool) -> (rows: Int, icon: CGFloat, rowHeight: CGFloat) {
+    /// 高さから、行の数・アイコンの大きさ・1 行の高さ・名前を出すかを決める（行の数は 1 以上。singleRow なら必ず 1）
+    static func layout(height: CGFloat, showLabels: Bool, singleRow: Bool = false)
+        -> (rows: Int, icon: CGFloat, rowHeight: CGFloat, labels: Bool) {
         let label = showLabels ? labelHeight + labelGap : 0
+        if singleRow {
+            let usable = max(height - 2 * singleRowMargin, 0)
+            let labels = showLabels && usable - label >= labelIconMin
+            let used = labels ? label : 0
+            let icon = min(singleRowIconMax, max(iconMin, usable - used))
+            return (1, icon, icon + used, labels)
+        }
         let usable = max(height - spacing, 0)
         let rows = max(1, Int((usable + spacing) / (iconMax + label + spacing)))
         let perRow = (usable - CGFloat(rows - 1) * spacing) / CGFloat(rows)
         let icon = min(iconMax, max(iconMin, perRow - label))
-        return (rows, icon, icon + label)
+        return (rows, icon, icon + label, showLabels)
     }
 
     /// 1 ページ分の並びを、マスの番号順に並べたもの
@@ -37,6 +52,8 @@ enum CompactStrip {
 
 struct CompactStripView: View {
     let orientation: BoardOrientation
+    /// 必ず 1 行に並べる（横長のウィンドウ）
+    var singleRow = false
     @EnvironmentObject private var store: BoardStore
     @AppStorage("showLabels") private var showLabels = true
     @AppStorage("uiStyle") private var uiStyle = UIStyle.standard.rawValue
@@ -57,19 +74,19 @@ struct CompactStripView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let layout = CompactStrip.layout(height: geo.size.height, showLabels: showLabels)
+            let layout = CompactStrip.layout(height: geo.size.height, showLabels: showLabels, singleRow: singleRow)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHGrid(rows: Array(repeating: GridItem(.fixed(layout.rowHeight), spacing: CompactStrip.spacing),
                                       count: layout.rows),
                           spacing: CompactStrip.spacing) {
                     if let group = openGroup {
-                        backTile(size: layout.icon)
+                        backTile(size: layout.icon, labels: layout.labels)
                         ForEach(CompactStrip.ordered(group.children)) { child in
-                            tile(child, size: layout.icon)
+                            tile(child, size: layout.icon, labels: layout.labels)
                         }
                     } else {
                         ForEach(CompactStrip.ordered(pageSlots)) { item in
-                            tile(item, size: layout.icon)
+                            tile(item, size: layout.icon, labels: layout.labels)
                         }
                     }
                 }
@@ -85,7 +102,7 @@ struct CompactStripView: View {
         .onChange(of: orientation) { _, _ in openGroupID = nil }
     }
 
-    private func tile(_ item: LaunchItem, size: CGFloat) -> some View {
+    private func tile(_ item: LaunchItem, size: CGFloat, labels: Bool) -> some View {
         Button {
             if item.kind == .group {
                 openGroupID = item.id
@@ -104,7 +121,7 @@ struct CompactStripView: View {
                         ItemIcon(item: item, size: size, isOn: store.switchState(for: item) ?? false)
                     }
                 }
-                if showLabels {
+                if labels {
                     Text(item.name)
                         .font(.caption2.weight(Theme.weight(labelWeight)))
                         .lineLimit(1)
@@ -119,14 +136,14 @@ struct CompactStripView: View {
     }
 
     /// グループの中身を出しているときの先頭: 押すとページの並びに戻る
-    private func backTile(size: CGFloat) -> some View {
+    private func backTile(size: CGFloat, labels: Bool) -> some View {
         Button { openGroupID = nil } label: {
             VStack(spacing: CompactStrip.labelGap) {
                 Image(systemName: "chevron.backward")
                     .font(.system(size: size * 0.36, weight: .semibold))
                     .frame(width: size, height: size)
                     .glass(in: iconShape(size), interactive: true)
-                if showLabels {
+                if labels {
                     Text(openGroup?.name ?? "")
                         .font(.caption2.weight(.semibold))
                         .lineLimit(1)

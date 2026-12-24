@@ -106,6 +106,8 @@ struct ContentView: View {
     /// iPad: グリッドのマスが小さくなりすぎるウィンドウか（そのときはスライドで選ぶ表示にする）。編集中は普段のグリッド
     private func wantsCompact(window: CGSize, edge: CGFloat) -> Bool {
         guard isPad, compactStrip, !editing else { return false }
+        // とても低い横長のウィンドウでは、行の少ないページでもボタンとグリッドが重なるので、必ずスライドで選ぶ表示にする
+        if window.width > window.height, window.height < CompactStrip.lowHeight { return true }
         let canvasSize = CanvasRotation.fixedSize(window: window, windowDegrees: canvas.iconDegrees)
         let area = CGSize(width: canvasSize.width - 2 * edge, height: canvasSize.height - 2 * edge)
         guard area.width > 1, area.height > 1 else { return true }
@@ -115,15 +117,26 @@ struct ContentView: View {
         return metrics.slotSide < CompactStrip.threshold
     }
 
-    /// iPad の小さなウィンドウ: 横に長ければボタンを左右に、縦に長ければ上に置き、残りでスライドで選ぶ
+    /// iPad の小さなウィンドウ: 横に長ければアイコンを 1 行にしてボタンを左右に、縦に長ければボタンを上に置き、残りでスライドで選ぶ。
+    /// low（横長でとても低い）では、上下の余白も使って設定・アイコン・ページの点を横 1 列に置く。
+    /// この高さではグリッドを編集できないので、編集ボタンは出さない（ウィンドウを高くすると出る）
     @ViewBuilder
-    private func compactContent(wide: Bool) -> some View {
+    private func compactContent(wide: Bool, low: Bool) -> some View {
         let bottom: CGFloat = store.board.pageCount > 1 ? 24 : 6
-        if wide {
+        if low {
             HStack(spacing: 8) {
-                VStack { settingsButton; Spacer(minLength: 0) }
-                CompactStripView(orientation: orientation)
-                VStack { editButton; Spacer(minLength: 0) }
+                settingsButton
+                CompactStripView(orientation: orientation, singleRow: true)
+                pageDots(compact: true)
+            }
+            .padding(.horizontal, 10)
+            .modifier(WindowControlsClearance())
+            .ignoresSafeArea(.container, edges: .vertical)
+        } else if wide {
+            HStack(spacing: 8) {
+                settingsButton
+                CompactStripView(orientation: orientation, singleRow: true)
+                editButton
             }
             .padding(.horizontal, 10)
             .padding(.top, 6)
@@ -313,13 +326,15 @@ struct ContentView: View {
             let window = CGSize(width: geo.size.width + insets.leading + insets.trailing,
                                 height: geo.size.height + insets.top + insets.bottom)
             let compact = wantsCompact(window: window, edge: edge)
+            let wide = window.width > window.height
+            let low = compact && wide && window.height < CompactStrip.lowHeight
             ZStack(alignment: .top) {
                 // 小さなウィンドウでは、キャンバスには背景だけを描き、上にスライドで選ぶ表示を重ねる
                 // （キャンバスは残す: 端末の向きを読み続けるため）
                 FixedCanvas(content: fixedLayer(edge: edge, showGrid: !compact))
                     .ignoresSafeArea()
                 if compact {
-                    compactContent(wide: geo.size.width > geo.size.height)
+                    compactContent(wide: wide, low: low)
                 } else {
                     topBar
                         // グループを開いている間は、暗い背景の上に出ないよう隠す
@@ -332,7 +347,10 @@ struct ContentView: View {
             .overlay(alignment: .bottom) { tray }
             // ページの点も持った向きの下（グリッドの外の余白）に出す
             .overlay(alignment: .bottom) {
-                pageDots(compact: compact).padding(.bottom, max(insets.bottom, 4) + 2)
+                // とても低いウィンドウでは、アイコンと同じ列に出す（compactContent）
+                if !low {
+                    pageDots(compact: compact).padding(.bottom, max(insets.bottom, 4) + 2)
+                }
             }
         }
     }
@@ -445,4 +463,16 @@ struct ContentView: View {
 private struct EditGridIdentity: Hashable {
     let orientation: BoardOrientation
     let page: Int
+}
+
+/// iPadOS 26 以降のウィンドウの左上のボタン（閉じる・しまう・並べる）を避けて、中身を右へ寄せる。
+/// とても低いウィンドウでは上の余白も使うので、ボタンと重ならないようにする（ボタンが無いときは動かない）
+private struct WindowControlsClearance: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.containerCornerOffset(.leading, sizeToFit: true)
+        } else {
+            content
+        }
+    }
 }

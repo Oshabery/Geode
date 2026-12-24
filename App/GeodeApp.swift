@@ -4,6 +4,10 @@ import SwiftUI
 struct GeodeApp: App {
     @StateObject private var store = BoardStore()
 
+    init() {
+        WindowSizeLimit.shared.start()
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView()

@@ -189,6 +189,21 @@ final class CompactStripTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(CompactStrip.layout(height: 400, showLabels: false).rows, tall.rows)
     }
 
+    /// 横長のウィンドウでは、高さに余裕があっても必ず 1 行（ユーザーの指定）
+    func testWideWindowsAlwaysUseOneRow() {
+        for height in stride(from: CGFloat(40), through: 400, by: 20) {
+            let strip = CompactStrip.layout(height: height, showLabels: true, singleRow: true)
+            XCTAssertEqual(strip.rows, 1)
+            XCTAssertLessThanOrEqual(strip.rowHeight, height, "高さ \(height) に収まる")
+            XCTAssertLessThanOrEqual(strip.icon, CompactStrip.singleRowIconMax)
+        }
+        // 低いときは名前を消してアイコンを大きく保ち、余裕があれば名前も出す
+        XCTAssertFalse(CompactStrip.layout(height: 60, showLabels: true, singleRow: true).labels)
+        XCTAssertGreaterThanOrEqual(CompactStrip.layout(height: 60, showLabels: true, singleRow: true).icon, 44)
+        XCTAssertTrue(CompactStrip.layout(height: 120, showLabels: true, singleRow: true).labels)
+        XCTAssertFalse(CompactStrip.layout(height: 120, showLabels: false, singleRow: true).labels)
+    }
+
     func testOrderFollowsSlotNumbers() {
         let a = LaunchItem(kind: .action, name: "a"), b = LaunchItem(kind: .action, name: "b")
         XCTAssertEqual(CompactStrip.ordered([7: b, 2: a]).map(\.name), ["a", "b"])

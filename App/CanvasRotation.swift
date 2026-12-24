@@ -17,8 +17,9 @@ enum CanvasRotation {
 
     /// iPad のウィンドウ（Stage Manager・iPadOS 26 のウィンドウ）を縮められる一番小さい大きさ。
     /// ユーザーの指定: もっと小さく（横に細長くも）できるように。小さいときはスライドで選ぶ表示になる（`CompactStrip`）。
-    /// iPadOS は「できるだけ守る」扱いで、システムの決まりの方が大きければそちらになる
-    static let minimumWindowSize = CGSize(width: 160, height: 100)
+    /// iPadOS は「できるだけ守る」扱いで、システムの決まりの方が大きければそちらになる。
+    /// 高さは、アイコン 1 行と設定ボタンが入るところまで低くする（ユーザーの指定: もっと低く）
+    static let minimumWindowSize = CGSize(width: 160, height: 60)
 
     /// 画面の向き → ウィンドウが端末に対して回っている角度（度。SwiftUI の rotationEffect と同じく時計回りが正）。
     /// landscapeRight はホームボタン側が右（端末を反時計回りに 90° 回した持ち方）
@@ -166,6 +167,32 @@ final class CanvasOrientation: ObservableObject {
     }
 }
 
+/// ウィンドウを小さく（横に細長く）縮められるように、最小の大きさを iPadOS に伝える。
+/// Apple の勧め（WWDC25「Make your UIKit app more flexible」）に合わせ、ウィンドウ（シーン）がつながるときに伝える。
+/// 守るかどうかは iPadOS が決める（システムの最小の方が大きければそちらになる）
+@MainActor
+final class WindowSizeLimit: NSObject {
+    static let shared = WindowSizeLimit()
+
+    /// アプリの起動時に 1 回呼ぶ
+    func start() {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        NotificationCenter.default.addObserver(self, selector: #selector(sceneWillConnect(_:)),
+                                               name: UIScene.willConnectNotification, object: nil)
+    }
+
+    @objc private func sceneWillConnect(_ note: Notification) {
+        if let scene = note.object as? UIWindowScene { Self.apply(to: scene) }
+    }
+
+    /// iPadOS 18 以前の Stage Manager などで使えないときは sizeRestrictions が nil で、何もしない
+    static func apply(to scene: UIWindowScene) {
+        guard let restrictions = scene.sizeRestrictions,
+              restrictions.minimumSize != CanvasRotation.minimumWindowSize else { return }
+        restrictions.minimumSize = CanvasRotation.minimumWindowSize
+    }
+}
+
 /// グリッドと背景を入れる、端末に対して動かさないキャンバス（iPad 用）。
 /// 中身は端末を縦に持ったときの大きさで描き、ウィンドウの回転の逆向きに回して置く
 struct FixedCanvas<Content: View>: UIViewControllerRepresentable {
@@ -219,11 +246,8 @@ final class FixedCanvasController<Content: View>: UIViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        // ウィンドウを横に細長く縮められるようにする（iPadOS 18 以前の Stage Manager などで使えないときは nil で何もしない）
-        if let restrictions = view.window?.windowScene?.sizeRestrictions,
-           restrictions.minimumSize != CanvasRotation.minimumWindowSize {
-            restrictions.minimumSize = CanvasRotation.minimumWindowSize
-        }
+        // つながるとき（WindowSizeLimit）に伝えた最小の大きさが、画面を作る間に変わっていたら伝え直す
+        if let scene = view.window?.windowScene { WindowSizeLimit.apply(to: scene) }
     }
 
     override func viewDidLayoutSubviews() {
