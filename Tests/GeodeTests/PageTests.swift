@@ -204,6 +204,26 @@ final class CompactStripTests: XCTestCase {
         XCTAssertFalse(CompactStrip.layout(height: 120, showLabels: false, singleRow: true).labels)
     }
 
+    /// 端まで送ってさらに引っぱると隣のページへ。途中で離した・勢いで端に当たっただけでは変わらない
+    func testPullingPastTheEndsTurnsThePage() {
+        func side(_ offset: CGFloat, velocity: CGFloat = 0, began: CGFloat = 200) -> Int? {
+            CompactPager.side(offset: offset, start: 0, end: 500, velocity: velocity, began: began)
+        }
+        XCTAssertNil(side(300, velocity: -2000))
+        XCTAssertNil(side(500))
+        XCTAssertNil(side(520))
+        XCTAssertEqual(side(500 + CompactPager.pull), 1)
+        XCTAssertEqual(side(-CompactPager.pull), -1)
+        // 端から始めて速くはじいたとき
+        XCTAssertEqual(side(510, velocity: -900, began: 500), 1)
+        XCTAssertEqual(side(-10, velocity: 900, began: 0), -1)
+        XCTAssertNil(side(510, velocity: -900, began: 200), "途中から勢いよく送っただけ")
+        XCTAssertNil(side(510, velocity: 900, began: 500), "戻す向き")
+        // 全部のアプリが見えている（送れる範囲が無い）ときも、引っぱった側へ
+        XCTAssertEqual(CompactPager.side(offset: 40, start: 0, end: 0, velocity: 0, began: 0), 1)
+        XCTAssertEqual(CompactPager.side(offset: -40, start: 0, end: 0, velocity: 0, began: 0), -1)
+    }
+
     func testOrderFollowsSlotNumbers() {
         let a = LaunchItem(kind: .action, name: "a"), b = LaunchItem(kind: .action, name: "b")
         XCTAssertEqual(CompactStrip.ordered([7: b, 2: a]).map(\.name), ["a", "b"])

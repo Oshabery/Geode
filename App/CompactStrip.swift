@@ -62,6 +62,10 @@ struct CompactStripView: View {
     /// 中身を出しているグループ
     @State private var openGroupID: UUID?
     @State private var openHaptic = UIImpactFeedbackGenerator(style: .rigid)
+    /// 最後に出していたページ（新しいページが左右どちらから入ってくるかを決める）
+    @State private var shownPage: Int?
+    /// 先頭から引っぱって前のページへ戻ったとき: 前のページの最後のアプリから見せる
+    @State private var enterAtEnd = false
 
     private var pageSlots: [Int: LaunchItem] { store.board.slots(for: orientation, page: store.currentPage) }
 
@@ -74,7 +78,46 @@ struct CompactStripView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let layout = CompactStrip.layout(height: geo.size.height, showLabels: showLabels, singleRow: singleRow)
+            // ページが変わると、並びごと入れ替えて（id）、次のページは右から、前のページは左から入ってくる
+            ZStack(alignment: .topLeading) {
+                strip(size: geo.size)
+                    .id(store.currentPage)
+                    .transition(pageTransition)
+            }
+        }
+        .clipped()
+        .onAppear {
+            openHaptic.prepare()
+            shownPage = store.currentPage
+        }
+        // ページや向きが変わったら、開いているグループを閉じる
+        .onChange(of: store.currentPage) { _, page in
+            openGroupID = nil
+            shownPage = page
+        }
+        .onChange(of: orientation) { _, _ in openGroupID = nil }
+    }
+
+    /// 新しいページの入り方。減らす設定ではフェードだけ
+    private var pageTransition: AnyTransition {
+        let side: CGFloat = store.currentPage >= (shownPage ?? store.currentPage) ? 1 : -1
+        guard !reduceMotion else { return .opacity }
+        return .asymmetric(insertion: .offset(x: 90 * side).combined(with: .opacity), removal: .opacity)
+    }
+
+    /// 最後のアプリの先まで引っぱった（side = 1）/ 先頭より手前へ引っぱった（-1）: 隣のページへ
+    private func turnPage(_ side: Int, from page: Int) {
+        guard page == store.currentPage, openGroupID == nil else { return }
+        enterAtEnd = side < 0
+        withAnimation(GlassRules.Motion.fluid(reduceMotion: reduceMotion)) { _ = store.showPage(page + side) }
+    }
+
+    /// 今のページのアプリの並び
+    private func strip(size: CGSize) -> some View {
+        let layout = CompactStrip.layout(height: size.height, showLabels: showLabels, singleRow: singleRow)
+        let page = store.currentPage
+        let items = CompactStrip.ordered(pageSlots)
+        return ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHGrid(rows: Array(repeating: GridItem(.fixed(layout.rowHeight), spacing: CompactStrip.spacing),
                                       count: layout.rows),
@@ -85,21 +128,26 @@ struct CompactStripView: View {
                             tile(child, size: layout.icon, labels: layout.labels)
                         }
                     } else {
-                        ForEach(CompactStrip.ordered(pageSlots)) { item in
+                        ForEach(items) { item in
                             tile(item, size: layout.icon, labels: layout.labels)
                         }
                     }
                 }
                 .padding(.horizontal, CompactStrip.spacing)
-                .frame(minHeight: geo.size.height)
+                .frame(minHeight: size.height)
+                .background {
+                    StripPagePull(canTurn: { side in
+                        openGroupID == nil && (0..<store.board.pageCount).contains(page + side)
+                    }, onTurn: { turnPage($0, from: page) })
+                }
                 .animation(GlassRules.Motion.fluid(reduceMotion: reduceMotion), value: openGroupID)
             }
             .accessibilityIdentifier("geode-compact-strip")
+            .onAppear {
+                if enterAtEnd, let last = items.last { proxy.scrollTo(last.id, anchor: .trailing) }
+                enterAtEnd = false
+            }
         }
-        .onAppear { openHaptic.prepare() }
-        // ページや向きが変わったら、開いているグループを閉じる
-        .onChange(of: store.currentPage) { _, _ in openGroupID = nil }
-        .onChange(of: orientation) { _, _ in openGroupID = nil }
     }
 
     private func tile(_ item: LaunchItem, size: CGFloat, labels: Bool) -> some View {
@@ -155,6 +203,115 @@ struct CompactStripView: View {
         .foregroundStyle(.tint)
         .accessibilityLabel("戻る")
         .accessibilityIdentifier("geode-compact-back")
+    }
+}
+
+// MARK: - 端まで送ったらページを切り替える
+
+/// スライドで選ぶ表示で、アプリを端まで送ったあと、さらに引っぱったら隣のページへ（ユーザーの指定）
+enum CompactPager {
+    /// 端を越えてこれだけ引っぱって離すと切り替える（pt。ゴムのように縮んだあとの量で、指の動きはこの約 2 倍）
+    static let pull: CGFloat = 36
+    /// 端から始めて速くはじいたときは、短くても切り替える（端を越えた量 pt と、速さ pt/秒）
+    static let flickPull: CGFloat = 6
+    static let flickVelocity: CGFloat = 400
+    /// 指を置いたとき、端からこの距離までは端にいたとみなす（並びの外側の余白の分）
+    static let edgeSlop: CGFloat = 16
+
+    /// 切り替える側（次のページ = 1、前のページ = -1、切り替えないなら nil）。
+    /// offset はスクロールの位置、start...end は止まれる範囲、velocity は指の速さ（左へ動かすと負）、
+    /// began は指を置いたときの位置（途中から勢いよく送って端に当たっただけでは切り替えない）
+    static func side(offset: CGFloat, start: CGFloat, end: CGFloat, velocity: CGFloat, began: CGFloat) -> Int? {
+        let past = offset - end, before = start - offset
+        if past >= pull || (past >= flickPull && began >= end - edgeSlop && -velocity > flickVelocity) { return 1 }
+        if before >= pull || (before >= flickPull && began <= start + edgeSlop && velocity > flickVelocity) { return -1 }
+        return nil
+    }
+}
+
+/// 並びの UIScrollView の指の動きを読み、端を越えて引っぱって離したときに知らせる。
+/// SwiftUI では「離した」ことが iOS 18 以降でしか分からないので、UIKit で読む（スクロール自体は変えない）
+private struct StripPagePull: UIViewRepresentable {
+    let canTurn: (Int) -> Bool
+    let onTurn: (Int) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> AnchorView {
+        let view = AnchorView()
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        view.coordinator = context.coordinator
+        return view
+    }
+
+    func updateUIView(_ view: AnchorView, context: Context) { context.coordinator.parent = self }
+
+    static func dismantleUIView(_ view: AnchorView, coordinator: Coordinator) { coordinator.detach() }
+
+    final class AnchorView: UIView {
+        weak var coordinator: Coordinator?
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil { coordinator?.attach(to: self) } else { coordinator?.detach() }
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var parent: StripPagePull
+        private weak var scroll: UIScrollView?
+        private var began: CGFloat = 0
+        /// いま離すと切り替わる側（変わったときに触覚で知らせる）
+        private var armed: Int?
+        private let haptic = UISelectionFeedbackGenerator()
+
+        init(_ parent: StripPagePull) { self.parent = parent }
+
+        func attach(to view: UIView) {
+            detach()
+            var next = view.superview
+            while let current = next, !(current is UIScrollView) { next = current.superview }
+            guard let scroll = next as? UIScrollView else { return }
+            // アプリが少なくて全部見えているときも、引っぱってページを切り替えられるようにする
+            scroll.alwaysBounceHorizontal = true
+            scroll.panGestureRecognizer.addTarget(self, action: #selector(pan(_:)))
+            self.scroll = scroll
+        }
+
+        func detach() {
+            scroll?.panGestureRecognizer.removeTarget(self, action: #selector(pan(_:)))
+            scroll = nil
+        }
+
+        private func side(in scroll: UIScrollView, velocity: CGFloat) -> Int? {
+            let inset = scroll.adjustedContentInset
+            let start = -inset.left
+            let end = max(start, scroll.contentSize.width + inset.right - scroll.bounds.width)
+            guard let side = CompactPager.side(offset: scroll.contentOffset.x, start: start, end: end,
+                                               velocity: velocity, began: began),
+                  parent.canTurn(side) else { return nil }
+            return side
+        }
+
+        @objc private func pan(_ recognizer: UIPanGestureRecognizer) {
+            guard let scroll else { return }
+            switch recognizer.state {
+            case .began:
+                began = scroll.contentOffset.x
+                armed = nil
+                haptic.prepare()
+            case .changed:
+                let now = side(in: scroll, velocity: 0)
+                if let now, now != armed { haptic.selectionChanged() }
+                armed = now
+            case .ended:
+                armed = nil
+                if let side = side(in: scroll, velocity: recognizer.velocity(in: scroll).x) { parent.onTurn(side) }
+            default:
+                armed = nil
+            }
+        }
     }
 }
 
