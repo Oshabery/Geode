@@ -14,11 +14,17 @@ brew install xcodegen
 cd Geode && xcodegen && open Geode.xcodeproj
 ```
 
-2 回目以降は、次の 1 コマンドで「最新の取り込み → 署名の Team 設定 → プロジェクト生成」をまとめて行います。
+2 回目以降は、作者のほかのアプリと同じ `./sync.sh` で「最新の取り込み → 署名の Team 設定 → プロジェクト生成」をまとめて行います。
 
 ```bash
-./tools/update.sh
+./sync.sh             # 取り込んで Xcode で開く
+./sync.sh build       # シミュレータ向けにビルド（署名なし）
+./sync.sh test        # iPhone のシミュレータでユニットテストと UI テスト
+./sync.sh test-ipad   # iPad のシミュレータでユニットテストと回転の UI テスト（録画つき）
 ```
+
+結果（ログ・テスト結果・UI テストの画面・iPad の録画）は `build/` に保存されます。
+中では `./tools/update.sh`（取り込み・Team 設定・生成）と `./tools/test.sh`（CI と同じテスト手順）を呼んでいるので、それぞれ単独でも使えます。
 
 Team ID は自動で探して `Local.xcconfig`（git 管理外）に保存するので、Xcode で Team を選び直す必要はありません。
 見つからないと表示された場合だけ、Xcode で Team を一度選んで保存し、もう一度実行します。
@@ -46,7 +52,7 @@ Bundle ID は `com.oshabery.geode`、App Group は `group.com.oshabery.geode` �
 ## Mac 上の Claude Code で開発する
 
 Mac の Claude デスクトップアプリで Claude Code の新しいセッションを開始し、作業フォルダにこのリポジトリのフォルダを選びます。
-そのセッションでは、`git pull`、`xcodegen`、ビルド、実機のアプリ一覧の取り込みまで Claude が直接実行できます。
+そのセッションでは、`./sync.sh` による取り込み・ビルド・テスト、実機のアプリ一覧の取り込みまで Claude が直接実行できます。
 
 プロジェクトの経緯・構成・決まりごとは `CLAUDE.md` にまとめてあり、新しいセッションが自動で読み込みます。
 
@@ -63,6 +69,8 @@ Mac の Claude デスクトップアプリで Claude Code の新しいセッシ�
 | `App/DockBar.swift` | 画面下部の 3 つのボタン |
 | `App/SystemActions.swift` | 本体の操作（ライト、ショートカット経由の操作） |
 | `Widget/LaunchWidget.swift` | ウィジェット |
+| `sync.sh` | 取り込み・プロジェクト生成・ビルド・テストの入口（ほかのアプリと同じ使い方） |
+| `tools/update.sh` / `tools/test.sh` | `sync.sh` が呼ぶ取り込みとテストの手順（CI も `tools/test.sh` を使う） |
 | `tools/import_installed_apps.py` | 実機のアプリ一覧の取り込み |
 
 ## 実機のアプリ一覧を取り込む
@@ -71,7 +79,7 @@ iOS はアプリ内からインストール済みアプリの一覧を取得で�
 iPhone をつないでロックを解除し、次を実行してからビルドし直します。
 
 ```bash
-python3 tools/import_installed_apps.py && xcodegen
+python3 tools/import_installed_apps.py && ./sync.sh
 ```
 
 取り込めるのはアプリ名と Bundle ID です。URL スキームは取得できないので、辞書に無いアプリは

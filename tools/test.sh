@@ -62,7 +62,7 @@ case "${MODE}" in
          # iPad では iPad の回転のテストだけを行う（共通の画面のテストは iPhone で行う。録画を短くし、シミュレータの時間切れを減らす）
          if [ "$FAMILY" = iPad ]; then
            ONLY=()
-           for t in testPadGridStaysFixedWhenRotated testPadLandscapeArrangementIsSeparate \
+           for t in testPadGridStaysFixedWhenRotated testPadLandscapeArrangementIsSeparate testPadGroupContentsInLandscape \
                     testPadLaunchInLandscapeMatchesRotation testPadRevealAnimation testPadSystemRotationBaseline; do
              ONLY+=("-only-testing:GeodeUITests/GeodeUITests/$t")
            done

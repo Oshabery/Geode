@@ -87,6 +87,41 @@ extension View {
                     if let tint { shape.fill(tint.opacity(0.45)) }
                 }
             }
+            // 「コントラストを上げる」のときだけ縁に線を足す（iOS 26 以降の Liquid Glass は OS が合わせる）
+            .glassContrastEdge(in: shape)
+        }
+    }
+
+    /// 並んだガラスの部品を 1 つのまとまりにする（iOS 26 以降の GlassEffectContainer）。
+    /// 止まっているときは間隔が GlassRules.Spacing.glassMerge より広いので溶け合わず、見た目は変わらない。
+    /// 出入りや形の変化のときに、ガラスどうしがつながって動く
+    @ViewBuilder
+    func glassGroup(spacing: CGFloat = GlassRules.Spacing.glassMerge) -> some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: spacing) { self }
+        } else {
+            self
+        }
+    }
+
+    /// ガラスの部品が出るとき・消えるときに、ガラスが現れる・溶けるように見せる（iOS 26 以降）
+    @ViewBuilder
+    func glassMaterialize() -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffectTransition(.materialize)
+        } else {
+            self
+        }
+    }
+
+    /// 形が変わる・現れる切り替えで、近くのガラスとつないで見せる名前（iOS 26 以降）。
+    /// `glass` の後に付け、`glassGroup` の中に置く。それより前の OS では何もしない
+    @ViewBuilder
+    func glassMorphID(_ id: String, in namespace: Namespace.ID) -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffectID(id, in: namespace)
+        } else {
+            self
         }
     }
 

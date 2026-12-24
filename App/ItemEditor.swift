@@ -5,8 +5,6 @@ import PhotosUI
 struct ItemEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State var item: LaunchItem
-    let slot: Int
-    let layout: GridLayout
     /// 指定すると編集画面の一番下に「削除」ボタンを出す
     var onDelete: (() -> Void)? = nil
     let onSave: (LaunchItem) -> Void
@@ -32,7 +30,7 @@ struct ItemEditor: View {
         Binding(get: { item.baseHSB ?? Theme.defaultTint }, set: { item.baseColor = $0.rawValue })
     }
 
-    /// 保存して閉じる。グループ名が空のまま中身のページから完了した場合は仮の名前を付ける。
+    /// 保存して閉じる。名前が空のときは仮の名前を付ける。
     private func save() {
         var saved = item
         if saved.name.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -101,22 +99,15 @@ struct ItemEditor: View {
                             }
                         }
                         .disabled(item.urlString.isEmpty)
-                    } else {
-                        NavigationLink("グループの中身を配置") {
-                            EditGridView(slots: $item.children, layout: layout, allowGroups: false,
-                                         reservedSlot: slot, reservedItem: item)
-                                .navigationTitle(item.name.isEmpty ? "グループ" : item.name)
-                                .navigationBarTitleDisplayMode(.inline)
-                                .toolbar {
-                                    // 中身を配置したら、このページからそのまま保存して閉じられる
-                                    ToolbarItem(placement: .confirmationAction) {
-                                        Button("完了") { save() }
-                                    }
-                                }
-                        }
                     }
                 } footer: {
-                    if let note { Text(note).foregroundStyle(.orange) }
+                    VStack(alignment: .leading, spacing: 6) {
+                        if item.kind == .group {
+                            // グループの中身は、ホーム画面と同じ大きさのグリッドの上で配置する（この画面では配置しない）
+                            Text("グループの中身は、編集モードでグループをタップすると、ホーム画面と同じグリッドの上でアクションと同じように配置できます。")
+                        }
+                        if let note { Text(note).foregroundStyle(.orange) }
+                    }
                 }
 
                 Section("アイコン") {

@@ -33,6 +33,18 @@ struct ContentView: View {
     @AppStorage("glowMotion") private var glowMotion = true
     @AppStorage("glowMotionStrength") private var glowMotionStrength = 1.0
     @State private var editing = false
+    /// 中身のあるページを消す前の確認
+    @State private var confirmDeletePage = false
+    /// 「編集前に戻す」の確認
+    @State private var confirmRevertEdit = false
+    /// 小さなウィンドウでスライドで選ぶ表示にするか（iPad）と、その判断に使うグリッドの設定
+    @AppStorage(CompactStrip.settingKey) private var compactStrip = true
+    @AppStorage("showLabels") private var showLabels = true
+    @AppStorage("gridGap") private var gridGapX = GridDefaults.gapX
+    @AppStorage("gridGapY") private var gridGapY = GridDefaults.gapY
+    @AppStorage("labelSpacing") private var labelSpacing = GridDefaults.labelSpacing
+    @AppStorage("outerMargin") private var outerMargin = GridDefaults.outerMargin
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showSettings = false
     /// iPad の向き（アイコンを回す角度と、縦 / 横どちらの配置を出すか）
     @ObservedObject private var canvas = CanvasOrientation.shared
@@ -43,11 +55,86 @@ struct ContentView: View {
         isPad && canvas.isLandscape ? .landscape : .portrait
     }
 
-    /// 向きごとの配置を編集するためのバインディング
+    /// 向きごと・ページごとの配置を編集するためのバインディング
     private var pageSlots: Binding<[Int: LaunchItem]> {
         let orientation = orientation
-        return Binding(get: { store.board.slots(for: orientation) },
-                       set: { store.board.setSlots($0, for: orientation) })
+        let page = store.currentPage
+        return Binding(get: { store.board.slots(for: orientation, page: page) },
+                       set: { store.board.setSlots($0, for: orientation, page: page) })
+    }
+
+    /// 編集モードのページの切り替え・追加・削除
+    private var editPageControl: some View {
+        EditPageControl(count: store.board.pageCount, current: store.currentPage,
+                        onSelect: { page in
+                            withAnimation(GlassRules.Motion.fluid(reduceMotion: reduceMotion)) { _ = store.showPage(page) }
+                        },
+                        onAdd: { duplicate in
+                            withAnimation(GlassRules.Motion.fluid(reduceMotion: reduceMotion)) {
+                                if !store.addPage(duplicate: duplicate) {
+                                    UINotificationFeedbackGenerator().notificationOccurred(.error)
+                                }
+                            }
+                        },
+                        onDelete: {
+                            if store.board.slots(for: .portrait, page: store.currentPage).isEmpty
+                                && store.board.slots(for: .landscape, page: store.currentPage).isEmpty {
+                                withAnimation(GlassRules.Motion.fluid(reduceMotion: reduceMotion)) { _ = store.removeCurrentPage() }
+                            } else {
+                                confirmDeletePage = true
+                            }
+                        })
+    }
+
+    /// 通常モードのページの点（ページが 2 つ以上のときだけ）。押すとそのページへ横にすべって切り替わる。
+    /// スライドで選ぶ表示（compact）では、すべらせずにそのまま切り替える
+    @ViewBuilder
+    private func pageDots(compact: Bool = false) -> some View {
+        if !editing && store.board.pageCount > 1 {
+            PageDots(count: store.board.pageCount, current: store.currentPage) { page in
+                if compact {
+                    withAnimation(GlassRules.Motion.fluid(reduceMotion: reduceMotion)) { _ = store.showPage(page) }
+                } else {
+                    store.pageRequest = page
+                }
+            }
+            .opacity(store.groupLayerOpen ? 0 : 1)
+            .allowsHitTesting(!store.groupLayerOpen)
+        }
+    }
+
+    /// iPad: グリッドのマスが小さくなりすぎるウィンドウか（そのときはスライドで選ぶ表示にする）。編集中は普段のグリッド
+    private func wantsCompact(window: CGSize, edge: CGFloat) -> Bool {
+        guard isPad, compactStrip, !editing else { return false }
+        let canvasSize = CanvasRotation.fixedSize(window: window, windowDegrees: canvas.iconDegrees)
+        let area = CGSize(width: canvasSize.width - 2 * edge, height: canvasSize.height - 2 * edge)
+        guard area.width > 1, area.height > 1 else { return true }
+        let metrics = GridMetrics(size: area, layout: store.board.layout(for: orientation, page: store.currentPage),
+                                  showLabels: showLabels, gapX: gridGapX, gapY: gridGapY, iconScale: 1,
+                                  labelSpacing: labelSpacing, outerMargin: outerMargin)
+        return metrics.slotSide < CompactStrip.threshold
+    }
+
+    /// iPad の小さなウィンドウ: 横に長ければボタンを左右に、縦に長ければ上に置き、残りでスライドで選ぶ
+    @ViewBuilder
+    private func compactContent(wide: Bool) -> some View {
+        let bottom: CGFloat = store.board.pageCount > 1 ? 24 : 6
+        if wide {
+            HStack(spacing: 8) {
+                VStack { settingsButton; Spacer(minLength: 0) }
+                CompactStripView(orientation: orientation)
+                VStack { editButton; Spacer(minLength: 0) }
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 6)
+            .padding(.bottom, bottom)
+        } else {
+            VStack(spacing: 0) {
+                topBar
+                CompactStripView(orientation: orientation)
+                    .padding(.bottom, bottom)
+            }
+        }
     }
     @Environment(\.scenePhase) private var scenePhase
 
@@ -61,7 +148,8 @@ struct ContentView: View {
     /// 傾きの読み取りは、グローを選んでいて、設定がオンで、アプリが前面のときだけ動かす
     private func updateGlowMotion() {
         GlowMotion.shared.strength = glowMotionStrength
-        if isGlow && glowMotion && scenePhase == .active {
+        // 「視差効果を減らす」がオンの間は傾きを読まない（途中で切り替えたときも止める）
+        if isGlow && glowMotion && scenePhase == .active && !reduceMotion {
             GlowMotion.shared.start()
         } else {
             GlowMotion.shared.stop()
@@ -69,32 +157,88 @@ struct ContentView: View {
     }
 
     /// 上の「設定」「編集」ボタン
+    private var settingsButton: some View {
+        Button { showSettings = true } label: {
+            Image(systemName: "gearshape").font(.title3).frame(width: 44, height: 44)
+        }
+        .styledCircleGlass(interactive: true)
+        .accessibilityLabel("設定")
+    }
+
+    private var editButton: some View {
+        Button { editing.toggle() } label: {
+            Image(systemName: editing ? "checkmark" : "pencil").font(.title3).frame(width: 44, height: 44)
+                .contentTransition(.symbolEffect(.replace))
+                // 編集中は丸が UI の色で塗られるので、チェックは白で描く（同じ色だとチェックが見えなかった）
+                .foregroundStyle(editing ? AnyShapeStyle(Color.white) : AnyShapeStyle(.tint))
+        }
+        .styledCircleGlass(tint: editing ? tint ?? .accentColor : nil, interactive: true)
+        .accessibilityLabel(editing ? "編集を完了" : "編集")
+    }
+
+    /// 編集モード: 編集を始める前の盤面に戻す（ユーザーの指定）。何も変えていなければ押せない
+    private var revertButton: some View {
+        Button { confirmRevertEdit = true } label: {
+            Image(systemName: "arrow.uturn.backward").font(.title3).frame(width: 44, height: 44)
+        }
+        .styledCircleGlass(interactive: true)
+        .disabled(!store.editChanged)
+        .accessibilityLabel("編集前に戻す")
+        .accessibilityIdentifier("geode-edit-revert")
+    }
+
     private var topBar: some View {
         HStack {
-            Button { showSettings = true } label: {
-                Image(systemName: "gearshape").font(.title3).frame(width: 44, height: 44)
-            }
-            .styledCircleGlass(interactive: true)
-            .accessibilityLabel("設定")
+            settingsButton
             Spacer()
-            if isPad && editing {
-                // iPad: どちらの向きの並びを編集しているかを示す（縦と横で別々の並び）
-                Text(orientation == .landscape ? "横画面の並びを編集中" : "縦画面の並びを編集中")
-                    .font(.footnote.weight(.semibold))
-                    .padding(.horizontal, 14)
-                    .frame(height: 32)
-                    .glass(in: Capsule())
-                    .accessibilityIdentifier("geode-editing-orientation")
+            if editing, let slot = store.editingGroupSlot,
+               let group = store.board.slots(for: orientation, page: store.currentPage)[slot] {
+                // グループの中身を配置中: どのグループかを示し、押すとホームの編集に戻る
+                Button { store.editingGroupSlot = nil } label: {
+                    Label(group.name.isEmpty ? "グループ" : group.name, systemImage: "chevron.backward")
+                        .font(.footnote.weight(.semibold))
+                        .lineLimit(1)
+                        .padding(.horizontal, 14)
+                        .frame(height: 32)
+                }
+                .buttonStyle(.plain)
+                .glass(in: Capsule(), interactive: true)
+                .glassMaterialize()
+                .accessibilityLabel("ホームの編集に戻る")
+                .accessibilityValue("\(group.name)の中身を編集中")
+                .accessibilityIdentifier("geode-editing-group")
+                Spacer()
+            } else if isPad && editing {
+                // iPad: どちらの向きの並びを編集しているかを示す（縦と横で別々の並び）。狭いウィンドウではページの操作だけ
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        Text(orientation == .landscape ? "横画面の並びを編集中" : "縦画面の並びを編集中")
+                            .font(.footnote.weight(.semibold))
+                            .lineLimit(1)
+                            .padding(.horizontal, 14)
+                            .frame(height: 32)
+                            .glass(in: Capsule())
+                            .glassMaterialize()
+                            .accessibilityIdentifier("geode-editing-orientation")
+                        editPageControl
+                    }
+                    editPageControl
+                }
+                Spacer()
+            } else if editing {
+                editPageControl
                 Spacer()
             }
-            Button { editing.toggle() } label: {
-                Image(systemName: editing ? "checkmark" : "pencil").font(.title3).frame(width: 44, height: 44)
-            }
-            .styledCircleGlass(tint: editing ? tint ?? .accentColor : nil, interactive: true)
-            .accessibilityLabel(editing ? "編集を完了" : "編集")
+            if editing { revertButton }
+            editButton
         }
         .padding(.horizontal, 16)
         .frame(height: Self.topBarHeight)
+        // 上のボタンを 1 つのガラスのまとまりにし、編集の切り替えでガラスがつながって動くようにする。
+        // 動きは上のバーの中だけに付ける（グリッドの切り替えの動きは今のまま）
+        .glassGroup()
+        .animation(GlassRules.Motion.fluid(reduceMotion: reduceMotion), value: editing)
+        .animation(GlassRules.Motion.fluid(reduceMotion: reduceMotion), value: store.editingGroupSlot)
     }
 
     private static let topBarHeight: CGFloat = 56
@@ -103,10 +247,13 @@ struct ContentView: View {
     @ViewBuilder
     private var grid: some View {
         if editing {
-            EditGridView(slots: pageSlots, layout: store.board.layout(for: orientation), allowGroups: true)
-                // 向きが変わったら、編集中の状態（開いている編集画面など）を捨てて作り直す。
-                // 古い向きのマス番号のまま、別の向きの配置へ保存してしまわないようにするため
-                .id(orientation)
+            EditGridView(slots: pageSlots, layout: store.board.layout(for: orientation, page: store.currentPage),
+                         allowGroups: true,
+                         orientation: orientation)
+                // 向き・ページが変わったら、編集中の状態（開いている編集画面など）を捨てて作り直す。
+                // 古い向き・ページのマス番号のまま、別の配置へ保存してしまわないようにするため
+                .id(EditGridIdentity(orientation: orientation, page: store.currentPage))
+                .transition(.opacity)
         } else {
             LauncherGridView(orientation: orientation)
                 // グループを開いている間だけ最前面にして、暗い背景が下のボタンも覆うようにする
@@ -122,6 +269,25 @@ struct ContentView: View {
             if DockBar.enabled {
                 DockBar(editing: editing)
             }
+        }
+        .overlay(alignment: .bottom) { tray }
+        // ページの点はグリッドの下（ホームインジケータとの間の余白）に置き、グリッドの大きさは変えない
+        .overlay {
+            GeometryReader { geo in
+                let inset = geo.safeAreaInsets.bottom
+                pageDots()
+                    .position(x: geo.size.width / 2, y: geo.size.height + (inset >= 24 ? inset * 0.35 : -14))
+            }
+        }
+    }
+
+    /// 編集モードの下に出す、アプリのトレイ（マスへドラッグ、またはタップで空きマスに置く）
+    @ViewBuilder
+    private var tray: some View {
+        if editing {
+            AppTray(orientation: orientation)
+                .padding(.bottom, 8)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
 
@@ -139,27 +305,47 @@ struct ContentView: View {
     private var padContent: some View {
         GeometryReader { geo in
             let insets = geo.safeAreaInsets
-            // ボタンはどの辺の上にも来うるので、グリッドは四辺ともボタンとステータスバーの分を空ける
-            let edge = max(insets.top, insets.bottom, insets.leading, insets.trailing) + Self.topBarHeight
+            // ボタンはどの辺の上にも来うるので、グリッドは四辺ともボタンとステータスバーの分を空ける。
+            // ただし小さなウィンドウ（横に細長くしたときなど）では、グリッドが無くならないよう空ける分を短い辺の 1/5 までにする
+            let fullEdge = max(insets.top, insets.bottom, insets.leading, insets.trailing) + Self.topBarHeight
+            let shorter = min(geo.size.width + insets.leading + insets.trailing, geo.size.height + insets.top + insets.bottom)
+            let edge = min(fullEdge, max(shorter * 0.2, 16))
+            let window = CGSize(width: geo.size.width + insets.leading + insets.trailing,
+                                height: geo.size.height + insets.top + insets.bottom)
+            let compact = wantsCompact(window: window, edge: edge)
             ZStack(alignment: .top) {
-                FixedCanvas(content: fixedLayer(edge: edge))
+                // 小さなウィンドウでは、キャンバスには背景だけを描き、上にスライドで選ぶ表示を重ねる
+                // （キャンバスは残す: 端末の向きを読み続けるため）
+                FixedCanvas(content: fixedLayer(edge: edge, showGrid: !compact))
                     .ignoresSafeArea()
-                topBar
-                    // グループを開いている間は、暗い背景の上に出ないよう隠す
-                    .opacity(store.groupLayerOpen ? 0 : 1)
-                    .allowsHitTesting(!store.groupLayerOpen)
-                    .animation(.easeOut(duration: 0.2), value: store.groupLayerOpen)
+                if compact {
+                    compactContent(wide: geo.size.width > geo.size.height)
+                } else {
+                    topBar
+                        // グループを開いている間は、暗い背景の上に出ないよう隠す
+                        .opacity(store.groupLayerOpen ? 0 : 1)
+                        .allowsHitTesting(!store.groupLayerOpen)
+                        .animation(.easeOut(duration: 0.2), value: store.groupLayerOpen)
+                }
+            }
+            // トレイはウィンドウ側（持った向きの下）に出す。マスへのドラッグは iOS のドラッグ＆ドロップなので、回したキャンバスにも落とせる
+            .overlay(alignment: .bottom) { tray }
+            // ページの点も持った向きの下（グリッドの外の余白）に出す
+            .overlay(alignment: .bottom) {
+                pageDots(compact: compact).padding(.bottom, max(insets.bottom, 4) + 2)
             }
         }
     }
 
     /// 動かさないキャンバスの中身。別の UIHostingController で描くので、環境の値はここで渡し直す
-    private func fixedLayer(edge: CGFloat) -> some View {
+    private func fixedLayer(edge: CGFloat, showGrid: Bool) -> some View {
         GeometryReader { geo in
             ZStack(alignment: .topLeading) {
                 background
-                grid
-                    .padding(edge)
+                if showGrid {
+                    grid
+                        .padding(edge)
+                }
                 if SharedStorage.isUITesting {
                     // UI テスト用の目印: キャンバスの左上の角（端末を縦に持ったときの左上）。回しても画面上で動かないことを確かめる
                     Rectangle().fill(Color.black.opacity(0.01))
@@ -197,9 +383,37 @@ struct ContentView: View {
             if phase == .active { store.refreshDirectStates() }
             updateGlowMotion()
         }
+        // 編集をやめたとき・向きが変わったときは、グループの中身の配置を閉じてホームに戻る
+        .onChange(of: editing) { _, isEditing in
+            if isEditing {
+                store.beginEditing()
+            } else {
+                store.editingGroupSlot = nil
+                store.endEditing()
+            }
+        }
+        .confirmationDialog("編集前に戻しますか？", isPresented: $confirmRevertEdit, titleVisibility: .visible) {
+            Button("編集前に戻す", role: .destructive) {
+                withAnimation(GlassRules.Motion.fluid(reduceMotion: reduceMotion)) {
+                    store.revertEditing()
+                    editing = false
+                }
+            }
+        } message: {
+            Text("編集モードに入ってからの変更（アイコンの追加・削除・移動、行と列、ページ）をすべて取り消します。")
+        }
+        .onChange(of: orientation) { _, _ in store.editingGroupSlot = nil }
+        .confirmationDialog("このページを削除しますか？", isPresented: $confirmDeletePage, titleVisibility: .visible) {
+            Button("ページを削除", role: .destructive) {
+                withAnimation(GlassRules.Motion.fluid(reduceMotion: reduceMotion)) { _ = store.removeCurrentPage() }
+            }
+        } message: {
+            Text("このページのアイコンとグループもすべて削除されます。")
+        }
         .onChange(of: uiStyle) { _, _ in updateGlowMotion() }
         .onChange(of: glowMotion) { _, _ in updateGlowMotion() }
         .onChange(of: glowMotionStrength) { _, _ in updateGlowMotion() }
+        .onChange(of: reduceMotion) { _, _ in updateGlowMotion() }
         .onAppear {
             updateGlowMotion()
             // UI テストで出直しの動きを録画する（-GeodeRevealLoop）: 回さずに 3 秒ごとにアイコンを隠して出し直す
@@ -225,4 +439,10 @@ struct ContentView: View {
             Button("OK") {}
         } message: { Text(store.errorMessage ?? "") }
     }
+}
+
+/// 編集画面を作り直す単位（向きとページ）
+private struct EditGridIdentity: Hashable {
+    let orientation: BoardOrientation
+    let page: Int
 }

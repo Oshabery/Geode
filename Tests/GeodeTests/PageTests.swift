@@ -1,0 +1,196 @@
+import XCTest
+import CoreGraphics
+@testable import Geode
+
+/// ページ（配置の 2 パターン目以降）の保存と切り替えの計算
+final class BoardPageTests: XCTestCase {
+    private func item(_ name: String, icon: String? = nil) -> LaunchItem {
+        LaunchItem(kind: .action, name: name, urlString: "geode://torch", iconFile: icon)
+    }
+
+    func testOldBoardHasOnePage() throws {
+        var board = Board()
+        board.slots[0] = item("a")
+        let data = try JSONEncoder().encode(board)
+        // extraPages の無い以前の board.json も読める
+        let json = String(data: data, encoding: .utf8)!
+        XCTAssertFalse(json.contains("extraPages"))
+        let decoded = try JSONDecoder().decode(Board.self, from: data)
+        XCTAssertEqual(decoded.pageCount, 1)
+        XCTAssertEqual(decoded.slots(for: .portrait, page: 0)[0]?.name, "a")
+        XCTAssertTrue(decoded.slots(for: .portrait, page: 1).isEmpty)
+    }
+
+    func testAddEmptyAndDuplicatedPages() {
+        var board = Board()
+        board.slots[0] = item("a")
+        board.setSlots([5: item("landscape")], for: .landscape)
+        XCTAssertEqual(board.addPage(), 1)
+        XCTAssertTrue(board.slots(for: .portrait, page: 1).isEmpty)
+        XCTAssertEqual(board.addPage(copying: 0), 2)
+        XCTAssertEqual(board.slots(for: .portrait, page: 2)[0]?.name, "a")
+        // 横の並びを別にしていれば、それも写す
+        XCTAssertEqual(board.slots(for: .landscape, page: 2)[5]?.name, "landscape")
+        XCTAssertEqual(board.pageCount, 3)
+    }
+
+    func testPagesAreSeparateAndLandscapeFallsBackToPortrait() {
+        var board = Board()
+        board.slots[0] = item("first")
+        board.addPage()
+        board.setSlots([3: item("second")], for: .portrait, page: 1)
+        XCTAssertEqual(board.slots[0]?.name, "first")
+        XCTAssertNil(board.slots[3])
+        XCTAssertEqual(board.slots(for: .portrait, page: 1)[3]?.name, "second")
+        // 横の並びがまだ無いページは縦と同じ
+        XCTAssertEqual(board.slots(for: .landscape, page: 1)[3]?.name, "second")
+        board.setSlots([7: item("side")], for: .landscape, page: 1)
+        XCTAssertEqual(board.slots(for: .landscape, page: 1)[7]?.name, "side")
+        XCTAssertEqual(board.slots(for: .portrait, page: 1)[3]?.name, "second")
+    }
+
+    func testPageLimitAndRemoval() {
+        var board = Board()
+        for _ in 1..<Board.maxPages { XCTAssertNotNil(board.addPage()) }
+        XCTAssertNil(board.addPage(), "上限を超えて足せない")
+        XCTAssertFalse(board.removePage(0), "1 ページ目は消さない")
+        XCTAssertTrue(board.removePage(1))
+        XCTAssertEqual(board.pageCount, Board.maxPages - 1)
+        while board.pageCount > 1 { board.removePage(board.pageCount - 1) }
+        XCTAssertNil(board.extraPages, "2 ページ目以降が無くなったら以前と同じ形に戻る")
+    }
+
+    func testOtherPagesAreSeenByIconsAndBadges() {
+        var board = Board()
+        board.addPage()
+        var badged = item("b", icon: "page2.png")
+        badged.showBadge = true
+        board.setSlots([1: badged], for: .portrait, page: 1)
+        XCTAssertTrue(board.referencedIconFiles.contains("page2.png"), "アイコン画像の片付けで消されない")
+        XCTAssertNotNil(board.find(badged.id))
+        XCTAssertTrue(board.setIcon("new.png", forItem: badged.id))
+        XCTAssertEqual(board.slots(for: .portrait, page: 1)[1]?.iconFile, "new.png")
+        XCTAssertTrue(board.clearBadge(badged.id))
+        XCTAssertNil(board.slots(for: .portrait, page: 1)[1]?.showBadge)
+    }
+
+    /// 行と列はページごと（ユーザーの指定）。変えたページの並びだけが移る
+    func testLayoutIsPerPage() {
+        var board = Board()                    // 3 列 × 6 行
+        board.slots[5] = item("p")             // 2 行目 3 列目
+        board.addPage(layout: GridLayout(columns: 3, rows: 6))
+        board.setSlots([4: item("q")], for: .portrait, page: 1)   // 2 行目 2 列目
+        XCTAssertTrue(board.changeLayout(to: GridLayout(columns: 4, rows: 6), page: 1))
+        XCTAssertEqual(board.layout(for: .portrait, page: 1), GridLayout(columns: 4, rows: 6))
+        XCTAssertEqual(board.slots(for: .portrait, page: 1)[5]?.name, "q")
+        // 1 ページ目はそのまま
+        XCTAssertEqual(board.layout, GridLayout(columns: 3, rows: 6))
+        XCTAssertEqual(board.slots[5]?.name, "p")
+
+        XCTAssertTrue(board.changeLayout(to: GridLayout(columns: 1, rows: 1), page: 0))
+        XCTAssertEqual(board.slots[0]?.name, "p")
+        XCTAssertEqual(board.layout(for: .portrait, page: 1), GridLayout(columns: 4, rows: 6))
+    }
+
+    /// 行と列がページごとになる前に作ったページ（layout が nil）は、1 ページ目の行と列を変えても今のまま残る
+    func testOlderPagesKeepTheirLayoutWhenTheFirstPageChanges() {
+        var board = Board()
+        board.extraPages = [BoardPage(slots: [5: item("old")])]
+        XCTAssertEqual(board.layout(for: .portrait, page: 1), GridLayout(columns: 3, rows: 6))
+        XCTAssertTrue(board.changeLayout(to: GridLayout(columns: 5, rows: 6)))
+        XCTAssertEqual(board.layout(for: .portrait, page: 1), GridLayout(columns: 3, rows: 6))
+        XCTAssertEqual(board.slots(for: .portrait, page: 1)[5]?.name, "old")
+    }
+
+    func testChangeLayoutRefusesWhenItemsDoNotFit() {
+        var board = Board()
+        board.addPage()
+        var full: [Int: LaunchItem] = [:]
+        for i in 0..<board.layout.capacity { full[i] = item("x\(i)") }
+        board.setSlots(full, for: .portrait, page: 1)
+        let before = board
+        XCTAssertFalse(board.changeLayout(to: GridLayout(columns: 2, rows: 3), page: 1))
+        XCTAssertEqual(board, before)
+    }
+
+    func testDuplicatedPageKeepsItsLayout() {
+        var board = Board()
+        XCTAssertTrue(board.changeLayout(to: GridLayout(columns: 2, rows: 2)))
+        let page = board.addPage(copying: 0)
+        XCTAssertEqual(page.map { board.layout(for: .portrait, page: $0) }, GridLayout(columns: 2, rows: 2))
+    }
+
+    func testRangesGoDownToOne() {
+        XCTAssertEqual(Board.padColumns.lowerBound, 1)
+        XCTAssertEqual(Board.padRows.lowerBound, 1)
+        XCTAssertEqual(Board.phoneColumns.lowerBound, 1)
+        XCTAssertEqual(Board.phoneRows.lowerBound, 1)
+    }
+
+    func testRoundTrip() throws {
+        var board = Board()
+        board.addPage()
+        board.setSlots([2: item("two")], for: .portrait, page: 1)
+        let decoded = try JSONDecoder().decode(Board.self, from: JSONEncoder().encode(board))
+        XCTAssertEqual(decoded.pageCount, 2)
+        XCTAssertEqual(decoded.slots(for: .portrait, page: 1)[2]?.name, "two")
+    }
+}
+
+final class PageSwipeTests: XCTestCase {
+    private func assertClose(_ a: CGSize, _ b: CGSize, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(a.width, b.width, accuracy: 0.001, file: file, line: line)
+        XCTAssertEqual(a.height, b.height, accuracy: 0.001, file: file, line: line)
+    }
+
+    func testRotationIsClockwise() {
+        assertClose(PageSwipe.rotate(CGSize(width: 1, height: 0), by: 90), CGSize(width: 0, height: 1))
+        assertClose(PageSwipe.rotate(CGSize(width: 1, height: 0), by: 180), CGSize(width: -1, height: 0))
+    }
+
+    /// iPad を landscapeRight（ホームボタンが右）に持つと、キャンバス（端末を縦に持ったときの向き）の右は、持った人から見て上
+    func testUserVectorInLandscape() {
+        assertClose(PageSwipe.userVector(CGSize(width: 1, height: 0), iconDegrees: 90), CGSize(width: 0, height: -1))
+        // 持った人の右へ動かすには、キャンバスの下へ動かす
+        assertClose(PageSwipe.canvasVector(CGSize(width: 1, height: 0), iconDegrees: 90), CGSize(width: 0, height: 1))
+        assertClose(PageSwipe.userVector(CGSize(width: 3, height: 4), iconDegrees: 0), CGSize(width: 3, height: 4))
+    }
+
+    func testPageWidthFollowsTheHeldOrientation() {
+        let size = CGSize(width: 300, height: 500)
+        XCTAssertEqual(PageSwipe.pageWidth(of: size, iconDegrees: 0), 300)
+        XCTAssertEqual(PageSwipe.pageWidth(of: size, iconDegrees: -90), 500)
+    }
+
+    func testCommit() {
+        // 次のページ（side +1）へは左へ動かす
+        XCTAssertTrue(PageSwipe.shouldCommit(offset: -120, velocity: 0, side: 1, pageWidth: 400))
+        XCTAssertFalse(PageSwipe.shouldCommit(offset: -60, velocity: 0, side: 1, pageWidth: 400))
+        // 短くても速くはじけば切り替える
+        XCTAssertTrue(PageSwipe.shouldCommit(offset: -40, velocity: -900, side: 1, pageWidth: 400))
+        // 逆向きに動かしていれば切り替えない
+        XCTAssertFalse(PageSwipe.shouldCommit(offset: 150, velocity: 900, side: 1, pageWidth: 400))
+        // 前のページ（side -1）へは右へ
+        XCTAssertTrue(PageSwipe.shouldCommit(offset: 150, velocity: 0, side: -1, pageWidth: 400))
+    }
+}
+
+final class CompactStripTests: XCTestCase {
+    func testRowsFollowTheHeight() {
+        // 低いウィンドウでも 1 行は出す
+        XCTAssertEqual(CompactStrip.layout(height: 40, showLabels: true).rows, 1)
+        XCTAssertGreaterThanOrEqual(CompactStrip.layout(height: 40, showLabels: true).icon, CompactStrip.iconMin)
+        let tall = CompactStrip.layout(height: 400, showLabels: true)
+        XCTAssertGreaterThan(tall.rows, 1)
+        XCTAssertLessThanOrEqual(tall.icon, CompactStrip.iconMax)
+        // 行がすべて高さに収まる
+        XCTAssertLessThanOrEqual(CGFloat(tall.rows) * tall.rowHeight + CGFloat(tall.rows - 1) * CompactStrip.spacing, 400)
+        // 名前を消すと同じ高さにより多く並ぶ
+        XCTAssertGreaterThanOrEqual(CompactStrip.layout(height: 400, showLabels: false).rows, tall.rows)
+    }
+
+    func testOrderFollowsSlotNumbers() {
+        let a = LaunchItem(kind: .action, name: "a"), b = LaunchItem(kind: .action, name: "b")
+        XCTAssertEqual(CompactStrip.ordered([7: b, 2: a]).map(\.name), ["a", "b"])
+    }
+}

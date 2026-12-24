@@ -22,8 +22,13 @@ struct SettingsView: View {
     @AppStorage("preferBottomTouches") private var preferBottomTouches = false
     @State private var working = false
     @State private var message: String?
+    /// 開いたときの設定と盤面（「編集前に戻す」で使う）
+    @State private var snapshot: SettingsSnapshot?
+    @State private var confirmRevert = false
+    @AppStorage(CompactStrip.settingKey) private var compactStrip = true
 
     private var isGlow: Bool { uiStyle == UIStyle.glow.rawValue }
+    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
     var body: some View {
         NavigationStack {
@@ -51,7 +56,20 @@ struct SettingsView: View {
             .navigationTitle("設定")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    // 下の画面で変えた設定は、この画面からは変化を見張れないので、いつでも押せるようにする
+                    Button("編集前に戻す") { confirmRevert = true }
+                        .accessibilityIdentifier("geode-settings-revert")
+                }
                 ToolbarItem(placement: .confirmationAction) { Button("完了") { dismiss() } }
+            }
+            .confirmationDialog("設定を開く前の状態に戻しますか？", isPresented: $confirmRevert, titleVisibility: .visible) {
+                Button("編集前に戻す", role: .destructive) { snapshot?.restore(into: store) }
+            } message: {
+                Text("この画面で変えた設定（行と列、大きさ、色など）と、並べたアプリを元に戻します。")
+            }
+            .onAppear {
+                if snapshot == nil { snapshot = .take(board: store.board) }
             }
             .alert("Geode", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
                 Button("OK") {}
@@ -116,7 +134,7 @@ struct SettingsView: View {
     // MARK: レイアウト・表示
 
     private var layoutSection: some View {
-        let layout = store.board.layout(for: orientation)
+        let layout = store.board.layout(for: orientation, page: store.currentPage)
         return Section {
             NavigationLink {
                 SizeSettingsPage(message: $message)
@@ -151,10 +169,14 @@ struct SettingsView: View {
     private var touchSection: some View {
         Section {
             Toggle("下端のタッチを優先する", isOn: $preferBottomTouches)
+            if isPad {
+                Toggle("小さなウィンドウではスライドで選ぶ", isOn: $compactStrip)
+            }
         } header: {
             Text("操作")
         } footer: {
-            Text("オンにすると一番下の行がすぐ反応します。代わりに、Geode を表示している間は下端を 2 回スワイプしてホームへ戻ります。")
+            Text("オンにすると一番下の行がすぐ反応します。代わりに、Geode を表示している間は下端を 2 回スワイプしてホームへ戻ります。"
+                 + (isPad ? "\nウィンドウを小さくしてアイコンが小さくなりすぎるときは、行と列をウィンドウに合わせて並べ直し、横にスライドしてアプリを選べるようにします。" : ""))
         }
     }
 
@@ -221,7 +243,7 @@ struct SettingsPreview: View {
 
     /// 盤面の左上から 8 個（グループも含む）。空きマスは詰める。1 つも無ければ見本のアイコン
     private var items: [LaunchItem] {
-        let placed = store.board.slots(for: orientation).sorted { $0.key < $1.key }.map(\.value)
+        let placed = store.board.slots(for: orientation, page: store.currentPage).sorted { $0.key < $1.key }.map(\.value)
         if !placed.isEmpty { return Array(placed.prefix(8)) }
         let samples = [("star.fill", "Star"), ("heart.fill", "Heart"), ("bolt.fill", "Bolt"), ("leaf.fill", "Leaf"),
                        ("moon.fill", "Moon"), ("music.note", "Music"), ("camera.fill", "Camera"), ("flashlight.on.fill", "Light")]
@@ -530,12 +552,15 @@ struct SizeSettingsPage: View {
 
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
-    /// 行・列は変更のたびに即反映。収まらなければ元のままにして知らせる（iPad の縦と横で共通）
+    /// 今のページの行と列
+    private var pageLayout: GridLayout { store.board.layout(for: .portrait, page: store.currentPage) }
+
+    /// 行・列は変更のたびに即反映（今のページだけ）。収まらなければ元のままにして知らせる（iPad の縦と横で共通）
     private func layoutBinding(_ keyPath: WritableKeyPath<GridLayout, Int>) -> Binding<Int> {
         Binding(
-            get: { store.board.layout[keyPath: keyPath] },
+            get: { pageLayout[keyPath: keyPath] },
             set: { newValue in
-                var layout = store.board.layout
+                var layout = pageLayout
                 layout[keyPath: keyPath] = newValue
                 if !store.applyLayout(layout) {
                     message = "アイテムが収まりません。先にいくつか削除してください。"
@@ -560,15 +585,16 @@ struct SizeSettingsPage: View {
     var body: some View {
         Form {
             Section {
-                Stepper("列: \(store.board.layout.columns)", value: layoutBinding(\.columns),
-                        in: isPad ? Board.padColumns : 2...5)
-                Stepper("行: \(store.board.layout.rows)", value: layoutBinding(\.rows),
-                        in: isPad ? Board.padRows : 3...8)
+                Stepper("列: \(pageLayout.columns)", value: layoutBinding(\.columns),
+                        in: isPad ? Board.padColumns : Board.phoneColumns)
+                Stepper("行: \(pageLayout.rows)", value: layoutBinding(\.rows),
+                        in: isPad ? Board.padRows : Board.phoneRows)
             } header: {
-                Text("列と行")
+                Text(store.board.pageCount > 1 ? "列と行（\(store.currentPage + 1) ページ目）" : "列と行")
             } footer: {
-                Text(isPad ? "縦画面と横画面で共通です。アイコンの並びは縦と横で別々に編集できます。グループの中も同じ列と行です。"
-                           : "グループの中も同じ列と行です。")
+                Text((store.board.pageCount > 1 ? "ページごとに決められます。" : "")
+                     + (isPad ? "縦画面と横画面で共通です。アイコンの並びは縦と横で別々に編集できます。グループの中も同じ列と行です。"
+                              : "グループの中も同じ列と行です。"))
             }
 
             Section {
@@ -582,7 +608,7 @@ struct SizeSettingsPage: View {
             } header: {
                 Text("大きさと間隔")
             } footer: {
-                Text("アイコンはマスに収まる最大の大きさで表示されます。アプリ名を消すか、行や列を減らすと大きくなります。上下の位置は、上下に空いている分だけ動かせます。")
+                Text("アイコンの大きさを変えても、グリッド（マスの大きさと位置）は変わらず、アイコンだけがマスの中心を基準に大きく・小さくなります。マスはアプリ名を消すか、行や列を減らすと大きくなります。上下の位置は、上下に空いている分だけ動かせます。")
             }
 
             if DockBar.enabled {

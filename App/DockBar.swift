@@ -43,7 +43,7 @@ struct DockBar: View {
         .frame(height: 56)
         .sheet(item: $target) { t in
             let onDelete: (() -> Void)? = dock[t.slot] == nil ? nil : { setDock(t.slot, nil) }
-            ItemEditor(item: t.item, slot: t.slot, layout: store.board.layout, onDelete: onDelete) { saved in
+            ItemEditor(item: t.item, onDelete: onDelete) { saved in
                 setDock(t.slot, saved)
             }
         }
