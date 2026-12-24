@@ -19,6 +19,8 @@ struct EditGridView: View {
     var reservedItem: LaunchItem? = nil
     /// グループの中を編集しているとき: グループ自身のマスをタップした（グループの名前やアイコンを編集する）
     var onReservedTap: (() -> Void)? = nil
+    /// 編集している並びの向き（アイコンを隣のページへ移すときに使う）
+    var orientation: BoardOrientation = .portrait
     @EnvironmentObject private var store: BoardStore
 
     @AppStorage("showLabels") private var showLabels = true
@@ -43,6 +45,13 @@ struct EditGridView: View {
     @State private var trayHover: Int?
     /// 2 本指のピンチで行・列を変えている間（その間はアイコンのドラッグを止める）
     @State private var pinching = false
+    /// アイコンを持ったまま画面の左右の端に来ている（+1: 次のページの側、-1: 前のページの側）。少し止まると隣のページへ移す
+    @State private var edgeSide: Int?
+    @State private var edgeTask: Task<Void, Never>?
+    /// 最後にアイコンを動かした時刻（アイコンのドラッグをページのスワイプと取り違えないため）
+    @State private var lastTileDrag: TimeInterval = 0
+    /// 端で止まってから隣のページへ移すまでの時間（iPhone のホーム画面と同じ考え方）
+    private static let edgeDwell: Duration = .milliseconds(600)
     /// 重ねて「グループに入れる」に切り替わるまで、落とし先の上で止まる時間（iPhone のフォルダと同じ考え方）
     private static let mergeDwell: Duration = .milliseconds(450)
     /// iPad: グリッドは端末に対して動かさず、アイコンだけを持った向きに回す（iPhone では 0）
@@ -78,7 +87,8 @@ struct EditGridView: View {
                 // グループの中身: ホーム画面と同じグリッドの上に、グループ自身とその中身だけを出す
                 EditGridView(slots: childrenBinding(open.slot), layout: layout, allowGroups: false,
                              reservedSlot: open.slot, reservedItem: open.item,
-                             onReservedTap: { target = EditorTarget(slot: open.slot, item: open.item) })
+                             onReservedTap: { target = EditorTarget(slot: open.slot, item: open.item) },
+                             orientation: orientation)
                     .transition(.opacity)
             } else {
                 grid
@@ -159,6 +169,11 @@ struct EditGridView: View {
                 }
             }
             .coordinateSpace(name: "editgrid")
+            // 横へスワイプして隣のページへ（アイコンを動かしたとき・取っ手を引いたとき・グループの中では切り替えない）
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 30)
+                    .onEnded { v in pageSwipeEnded(v, metrics: metrics) }
+            )
             // 2 本指のピンチで行・列を変える（横に広げると列が減ってアイコンが大きく、縦なら行）
             .background {
                 PinchReader(enabled: !isGroupLayer && target == nil && createSlot == nil,
@@ -297,6 +312,58 @@ struct EditGridView: View {
         return metrics.center(slot)
     }
 
+    // MARK: ページ
+
+    /// 編集中の横のスワイプ: 持った向きで左へ大きく動かすと次のページ、右へなら前のページ
+    private func pageSwipeEnded(_ v: DragGesture.Value, metrics: GridMetrics) {
+        guard !isGroupLayer, !pinching, dragFrom == nil, store.board.pageCount > 1,
+              ProcessInfo.processInfo.systemUptime - lastTileDrag > 0.25,
+              // 取っ手（格子の端に重なっている）から始めた動きは除く
+              metrics.latticeRect.insetBy(dx: 24, dy: 24).contains(v.startLocation) else { return }
+        let move = PageSwipe.userVector(v.translation, iconDegrees: iconAngle)
+        guard abs(move.width) > 60, abs(move.width) > abs(move.height) * 1.5 else { return }
+        let side = move.width < 0 ? 1 : -1
+        withAnimation(GlassRules.Motion.fluid(reduceMotion: reduceMotion)) {
+            _ = store.showPage(store.currentPage + side)
+        }
+    }
+
+    /// 持っているアイコンが、持った向きで見てグリッドの左右の端（またはその外）にあるか。隣のページがある側だけ返す
+    private func pageEdgeSide(_ point: CGPoint, metrics: GridMetrics) -> Int? {
+        guard !isGroupLayer, store.board.pageCount > 1 else { return nil }
+        let rect = metrics.latticeRect
+        let v = PageSwipe.userVector(CGSize(width: point.x - rect.midX, height: point.y - rect.midY),
+                                     iconDegrees: iconAngle)
+        let half = (CanvasRotation.isQuarterTurn(iconAngle) ? rect.height : rect.width) / 2
+        let zone: CGFloat = 18
+        let side: Int
+        if v.width > half - zone { side = 1 } else if v.width < -half + zone { side = -1 } else { return nil }
+        return (0..<store.board.pageCount).contains(store.currentPage + side) ? side : nil
+    }
+
+    /// アイコンを端で少し止めると、隣のページの空きマスへ移してそのページを開く
+    private func updatePageEdge(_ point: CGPoint, metrics: GridMetrics, from slot: Int) {
+        let side = pageEdgeSide(point, metrics: metrics)
+        guard side != edgeSide else { return }
+        edgeTask?.cancel()
+        edgeSide = side
+        guard let side else { return }
+        edgeTask = Task { @MainActor in
+            try? await Task.sleep(for: Self.edgeDwell)
+            guard !Task.isCancelled, edgeSide == side, dragFrom == slot else { return }
+            dwellTask?.cancel()
+            let moved = store.moveItem(at: slot, orientation: orientation, toPage: store.currentPage + side)
+            UINotificationFeedbackGenerator().notificationOccurred(moved ? .success : .error)
+            if !moved { return }
+            // ページが変わると編集画面は作り直されるが、念のため持っている状態を片付ける
+            dragFrom = nil
+            dragOffset = .zero
+            hoverSlot = nil
+            mergeSlot = nil
+            edgeSide = nil
+        }
+    }
+
     // MARK: ドラッグ
 
     /// 指の下のマスが変わった。落とし先を示し、重ねられる相手なら、少し止まったら「グループに入れる」に切り替える
@@ -394,10 +461,14 @@ struct EditGridView: View {
                                 dragFrom = slot
                                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                             }
+                            lastTileDrag = ProcessInfo.processInfo.systemUptime
                             dragOffset = v.translation
                             updateHover(metrics.slot(at: v.location), from: slot)
+                            updatePageEdge(v.location, metrics: metrics, from: slot)
                         }
                         .onEnded { v in
+                            edgeTask?.cancel()
+                            edgeSide = nil
                             // ピンチに切り替わったときは何もしない
                             guard dragFrom == slot else { return }
                             endDrag(from: slot, at: metrics.slot(at: v.location))

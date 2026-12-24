@@ -15,6 +15,11 @@ enum CanvasRotation {
     /// 動かさないキャンバスの座標空間の名前（グループの背景がキャンバス全体を覆うために使う）
     static let coordinateSpace = "geodeCanvas"
 
+    /// iPad のウィンドウ（Stage Manager・iPadOS 26 のウィンドウ）を縮められる一番小さい大きさ。
+    /// ユーザーの指定: 横に細長くできるように、高さは低く、幅は広めにする。
+    /// iPadOS は「できるだけ守る」扱いで、システムの決まりの方が大きければそちらになる
+    static let minimumWindowSize = CGSize(width: 400, height: 160)
+
     /// 画面の向き → ウィンドウが端末に対して回っている角度（度。SwiftUI の rotationEffect と同じく時計回りが正）。
     /// landscapeRight はホームボタン側が右（端末を反時計回りに 90° 回した持ち方）
     static func degrees(ofInterface orientation: UIInterfaceOrientation) -> Double {
@@ -210,6 +215,15 @@ final class FixedCanvasController<Content: View>: UIViewController {
     private var windowDegrees: Double {
         guard !systemRotation, let scene = view.window?.windowScene else { return 0 }
         return CanvasRotation.degrees(ofInterface: scene.effectiveGeometry.interfaceOrientation)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // ウィンドウを横に細長く縮められるようにする（iPadOS 18 以前の Stage Manager などで使えないときは nil で何もしない）
+        if let restrictions = view.window?.windowScene?.sizeRestrictions,
+           restrictions.minimumSize != CanvasRotation.minimumWindowSize {
+            restrictions.minimumSize = CanvasRotation.minimumWindowSize
+        }
     }
 
     override func viewDidLayoutSubviews() {

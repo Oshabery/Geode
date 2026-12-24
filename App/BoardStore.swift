@@ -7,6 +7,8 @@ final class BoardStore: ObservableObject {
     @Published var board: Board {
         didSet {
             SharedStorage.save(board)
+            // ページが減ったら、残っているページへ移る
+            if currentPage >= board.pageCount { currentPage = board.pageCount - 1 }
             WidgetCenter.shared.reloadAllTimelines()
             // 新しく置いたオン / オフのボタンも、すぐに実際の状態で表示する
             refreshDirectStates()
@@ -20,6 +22,18 @@ final class BoardStore: ObservableObject {
     /// 編集モードで中身を配置しているグループのマス（nil ならホーム階層を編集中）。
     /// グループの中身はホーム画面と同じグリッドの上で、アクションと同じ操作で配置する（ユーザーの指定）
     @Published var editingGroupSlot: Int?
+    /// 表示しているページ（0 が 1 ページ目）。次に開いたときも同じページから始める
+    @Published var currentPage: Int {
+        didSet {
+            if currentPage != oldValue {
+                UserDefaults.standard.set(currentPage, forKey: Self.currentPageKey)
+                editingGroupSlot = nil
+            }
+        }
+    }
+    /// 通常モードで、ページの点を押してページを切り替える要求（`LauncherGridView` が横へすべらせて切り替える）
+    @Published var pageRequest: Int?
+    private static let currentPageKey = "currentPage"
     /// 最後に実行したショートカット名（失敗して戻ってきたときの表示用）
     private var lastShortcutName = ""
 
@@ -34,7 +48,11 @@ final class BoardStore: ObservableObject {
     private static let toggleStatesKey = "toggleStates"
 
     init() {
-        board = SharedStorage.loadBoard()
+        let loaded = SharedStorage.loadBoard()
+        board = loaded
+        // UI テストは毎回 1 ページ目から始める
+        let savedPage = SharedStorage.isUITesting ? 0 : UserDefaults.standard.integer(forKey: Self.currentPageKey)
+        currentPage = min(max(savedPage, 0), loaded.pageCount - 1)
         toggleStates = (UserDefaults.standard.dictionary(forKey: Self.toggleStatesKey) as? [String: Bool]) ?? [:]
         cleanUpIcons()
         // どこから実行しても（テスト起動を含む）状態を読み直す
@@ -187,13 +205,14 @@ final class BoardStore: ObservableObject {
             for c in item.children.values { existing.insert(c.urlString) }
         }
         var added = 0
+        let pageIndex = currentPage
         for app in CatalogStore.shared.detected where !existing.contains(app.scheme) {
-            var page = board.slots(for: orientation)
+            var page = board.slots(for: orientation, page: pageIndex)
             guard let free = (0..<board.layout(for: orientation).capacity).first(where: { page[$0] == nil }) else { break }
             var item = LaunchItem(kind: .action, name: app.name, urlString: app.scheme, symbol: app.symbol)
             item.iconFile = await IconService.icon(for: app)
             page[free] = item
-            board.setSlots(page, for: orientation)
+            board.setSlots(page, for: orientation, page: pageIndex)
             added += 1
         }
         return added
@@ -207,7 +226,7 @@ final class BoardStore: ObservableObject {
     /// なければホームの最初の空きマスに置く。置けなければ false
     func addFromTray(_ entry: TrayEntry, orientation: BoardOrientation) -> Bool {
         let item = entry.makeItem()
-        var page = board.slots(for: orientation)
+        var page = board.slots(for: orientation, page: currentPage)
         let layout = board.layout
         if let slot = editingGroupSlot, var group = page[slot], group.kind == .group {
             guard let free = GridDrop.nearestFreeSlots(around: slot, occupied: Set(group.children.keys), layout: layout).first
@@ -218,8 +237,55 @@ final class BoardStore: ObservableObject {
             guard let free = (0..<layout.capacity).first(where: { page[$0] == nil }) else { return false }
             page[free] = item
         }
-        board.setSlots(page, for: orientation)
+        board.setSlots(page, for: orientation, page: currentPage)
         loadTrayIcon(entry, for: item.id)
+        return true
+    }
+
+    // MARK: ページ
+
+    /// 隣のページへ（編集モード・ページの点から）。端なら何もせず false
+    @discardableResult
+    func showPage(_ page: Int) -> Bool {
+        guard page != currentPage, (0..<board.pageCount).contains(page) else { return false }
+        currentPage = page
+        return true
+    }
+
+    /// ページを足してそこへ移る。duplicate なら今のページの並びを写す。上限なら false
+    func addPage(duplicate: Bool) -> Bool {
+        var b = board
+        guard let page = b.addPage(copying: duplicate ? currentPage : nil) else { return false }
+        board = b
+        currentPage = page
+        return true
+    }
+
+    /// 今のページを消す（1 ページ目は消さない）。消したら 1 つ前のページへ移る
+    func removeCurrentPage() -> Bool {
+        let page = currentPage
+        var b = board
+        guard b.removePage(page) else { return false }
+        currentPage = page - 1
+        board = b
+        return true
+    }
+
+    /// 編集モードでアイコンを画面の端まで運んだとき: 今のページの slot のアイテムを、隣のページの空きマスへ移してそこへ移る。
+    /// 移す先が無い・空きが無いときは何も変えずに false
+    func moveItem(at slot: Int, orientation: BoardOrientation, toPage target: Int) -> Bool {
+        guard target != currentPage, (0..<board.pageCount).contains(target) else { return false }
+        var b = board
+        var source = b.slots(for: orientation, page: currentPage)
+        var destination = b.slots(for: orientation, page: target)
+        guard let item = source[slot],
+              let free = (0..<b.layout.capacity).first(where: { destination[$0] == nil }) else { return false }
+        source[slot] = nil
+        destination[free] = item
+        b.setSlots(source, for: orientation, page: currentPage)
+        b.setSlots(destination, for: orientation, page: target)
+        board = b
+        currentPage = target
         return true
     }
 

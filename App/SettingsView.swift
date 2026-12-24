@@ -221,7 +221,7 @@ struct SettingsPreview: View {
 
     /// 盤面の左上から 8 個（グループも含む）。空きマスは詰める。1 つも無ければ見本のアイコン
     private var items: [LaunchItem] {
-        let placed = store.board.slots(for: orientation).sorted { $0.key < $1.key }.map(\.value)
+        let placed = store.board.slots(for: orientation, page: store.currentPage).sorted { $0.key < $1.key }.map(\.value)
         if !placed.isEmpty { return Array(placed.prefix(8)) }
         let samples = [("star.fill", "Star"), ("heart.fill", "Heart"), ("bolt.fill", "Bolt"), ("leaf.fill", "Leaf"),
                        ("moon.fill", "Moon"), ("music.note", "Music"), ("camera.fill", "Camera"), ("flashlight.on.fill", "Light")]

@@ -463,6 +463,21 @@ struct LauncherGridView: View {
     @State private var session = TouchSession()
     /// グループを開いたときの触覚。毎回作ると触覚エンジンの起動待ちで遅れるので、作り置きして準備しておく
     @State private var openHaptic = UIImpactFeedbackGenerator(style: .rigid)
+    /// ページのスワイプ中か（このタッチでは起動もグループを開くこともしない）
+    @State private var pageSwiping = false
+    /// 今のページのアイコンを、持った向きで横へずらす量（pt。左へ動かすと負）
+    @State private var pageOffset: CGFloat = 0
+    /// 横から入ってくる隣のページ（side: 次のページ = +1、前のページ = -1）
+    @State private var incomingPage: (page: Int, side: Int)?
+    /// ページが切り替わる動きの最中（この間は起動しない。押した場所のアイコンが入れ替わっている途中のため）
+    @State private var pageAnimating = false
+    /// 指の横の速さを測るための、前回の位置と時刻
+    @State private var swipeSample: (x: CGFloat, time: TimeInterval)?
+    @State private var swipeVelocity: CGFloat = 0
+    /// グリッドの大きさ（ページをすべらせる距離に使う）
+    @State private var gridSize: CGSize = .zero
+    /// iPad: アイコンを回す角度（= ウィンドウが端末に対して回っている角度。ページを動かす向きに使う）
+    @Environment(\.geodeIconAngle) private var iconAngle
     @AppStorage("uiStyle") private var uiStyleRaw = UIStyle.standard.rawValue
     @Environment(\.colorScheme) private var currentScheme
     /// グループ階層の中身の配色。背景が暗いので、グローではダークに固定する（標準はこれまでどおり）
@@ -495,8 +510,27 @@ struct LauncherGridView: View {
     private static let closeDuration = 0.22
     private static let closeAnimation = Animation.timingCurve(0.3, 0.0, 0.2, 1.0, duration: closeDuration)
 
-    /// 表示している向きの配置。表示・タッチ・ウィジェットから開くグループのすべてでこれを使う
-    private var pageSlots: [Int: LaunchItem] { store.board.slots(for: orientation) }
+    /// 表示している向き・ページの配置。表示・タッチ・ウィジェットから開くグループのすべてでこれを使う
+    private var pageSlots: [Int: LaunchItem] { store.board.slots(for: orientation, page: store.currentPage) }
+
+    /// 持った向きから見たページの幅（ページを横へすべらせる距離）
+    private var pageWidth: CGFloat { max(PageSwipe.pageWidth(of: gridSize, iconDegrees: iconAngle), 1) }
+
+    /// ページのアイコン。ずらす量は持った向きでの横の量で、キャンバスの向きに直して動かす
+    private func pageCells(_ page: Int, metrics: GridMetrics, offset: CGFloat) -> some View {
+        let slots = store.board.slots(for: orientation, page: page)
+        let isCurrent = page == store.currentPage
+        return GridCells(metrics: metrics, itemID: { slot in
+            slots[slot].map { AnyHashable($0.id) } ?? AnyHashable("empty-\(slot)")
+        }) { slot in
+            TileView(item: slots[slot], metrics: metrics,
+                     highlighted: isCurrent && openGroup == nil && highlighted == slot,
+                     switchState: slots[slot].flatMap(store.switchState(for:)),
+                     parallax: true)
+        }
+        .foregroundStyle(.tint)
+        .offset(PageSwipe.canvasVector(CGSize(width: offset, height: 0), iconDegrees: iconAngle))
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -505,16 +539,12 @@ struct LauncherGridView: View {
                                       labelSpacing: labelSpacing, outerMargin: outerMargin, offsetY: gridOffsetY)
             ZStack {
                 if showGridLines { GridLines(metrics: metrics) }
-                // iPad を回して縦と横の配置が切り替わるとき、同じアイコンが新しい位置へ動いて見えるよう、中身で識別する
-                GridCells(metrics: metrics, itemID: { slot in
-                    pageSlots[slot].map { AnyHashable($0.id) } ?? AnyHashable("empty-\(slot)")
-                }) { slot in
-                    TileView(item: pageSlots[slot], metrics: metrics,
-                             highlighted: openGroup == nil && highlighted == slot,
-                             switchState: pageSlots[slot].flatMap(store.switchState(for:)),
-                             parallax: true)
+                // iPad を回して縦と横の配置が切り替わるとき、同じアイコンが新しい位置へ動いて見えるよう、中身で識別する。
+                // ページのスワイプ中は、隣のページのアイコンが横から入ってくる（グリッド線と背景は動かさない）
+                pageCells(store.currentPage, metrics: metrics, offset: pageOffset)
+                if let incoming = incomingPage {
+                    pageCells(incoming.page, metrics: metrics, offset: pageOffset + CGFloat(incoming.side) * pageWidth)
                 }
-                .foregroundStyle(.tint)
 
                 if let group = openGroup {
                     // グループ展開時の背景: 画面全体を覆う暗いすりガラス。
@@ -565,14 +595,15 @@ struct LauncherGridView: View {
             // 最初の通知が遅れることがあり、グループが開くまで時間がかかっていた
             .overlay {
                 TouchSurface(
-                    began: { point in touchMoved(metrics.slot(at: point), startedAt: point) },
-                    moved: { point, start in touchMoved(metrics.slot(at: point), startedAt: start) },
+                    began: { point in touchMoved(metrics.slot(at: point), at: point, startedAt: point) },
+                    moved: { point, start in touchMoved(metrics.slot(at: point), at: point, startedAt: start) },
                     ended: { point in touchEnded(metrics.slot(at: point)) },
                     cancelled: { touchCancelled() }
                 )
             }
             .animation(openGroup != nil ? Self.openAnimation : Self.closeAnimation, value: openGroup?.id)
             .animation(.easeOut(duration: 0.1), value: highlighted)
+            .onChange(of: geo.size, initial: true) { _, size in gridSize = size }
         }
         // 開いている間は ContentView がこのビューを最前面に描く（背景が下のボタンも覆えるように）
         .onChange(of: openGroup?.id) { _, id in
@@ -593,13 +624,127 @@ struct LauncherGridView: View {
         .onChange(of: orientation) { _, _ in
             touchCancelled()
             if openGroup != nil { close() }
+            resetPageSwipe()
+        }
+        // ページの点を押した: 横へすべらせてそのページへ
+        .onChange(of: store.pageRequest) { _, request in
+            guard let request else { return }
+            store.pageRequest = nil
+            slide(to: request)
         }
     }
 
-    private func touchMoved(_ slot: Int?, startedAt start: CGPoint) {
+    // MARK: ページのスワイプ
+
+    /// 指の横の動きでページをずらす。dx は持った向きでの、置いた位置からの横の移動量
+    private func updatePageSwipe(dx: CGFloat) {
+        let now = ProcessInfo.processInfo.systemUptime
+        if let last = swipeSample, now > last.time {
+            let v = (dx - last.x) / CGFloat(now - last.time)
+            swipeVelocity = swipeVelocity * 0.5 + v * 0.5
+        }
+        swipeSample = (dx, now)
+        // 動き出しで飛ばないよう、スワイプとみなした距離の分を引く
+        let raw = dx - PageSwipe.threshold * (dx < 0 ? -1 : 1)
+        let side = raw < 0 ? 1 : -1
+        let target = store.currentPage + side
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            if (0..<store.board.pageCount).contains(target) {
+                incomingPage = (target, side)
+                pageOffset = raw
+            } else {
+                // 端のページ: ゴムのように少しだけ動く
+                incomingPage = nil
+                pageOffset = raw * PageSwipe.rubberBand
+            }
+        }
+    }
+
+    /// 指を離した: 十分に動かした・はじいたら隣のページへ、そうでなければ元へ戻す
+    private func finishPageSwipe() {
+        pageSwiping = false
+        swipeSample = nil
+        if let incoming = incomingPage,
+           PageSwipe.shouldCommit(offset: pageOffset, velocity: swipeVelocity, side: incoming.side, pageWidth: pageWidth) {
+            complete(to: incoming.page, side: incoming.side)
+        } else {
+            pageAnimating = true
+            withAnimation(PageSwipe.animation) {
+                pageOffset = 0
+            } completion: {
+                incomingPage = nil
+                pageAnimating = false
+            }
+        }
+        swipeVelocity = 0
+    }
+
+    /// 隣のページが定位置に来るまですべらせ、着いたら表示するページを入れ替える
+    private func complete(to page: Int, side: Int) {
+        pageAnimating = true
+        withAnimation(PageSwipe.animation) {
+            pageOffset = -CGFloat(side) * pageWidth
+        } completion: {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                store.currentPage = page
+                pageOffset = 0
+                incomingPage = nil
+            }
+            pageAnimating = false
+        }
+    }
+
+    /// ページの点を押したとき: 指で動かしたときと同じように横へすべらせて切り替える
+    private func slide(to page: Int) {
+        guard page != store.currentPage, (0..<store.board.pageCount).contains(page),
+              !pageAnimating, !pageSwiping, openGroup == nil else { return }
+        let side = page > store.currentPage ? 1 : -1
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            incomingPage = (page, side)
+            pageOffset = 0
+        }
+        complete(to: page, side: side)
+    }
+
+    private func resetPageSwipe() {
+        pageSwiping = false
+        pageAnimating = false
+        incomingPage = nil
+        pageOffset = 0
+        swipeSample = nil
+        swipeVelocity = 0
+    }
+
+    // MARK: タッチ
+
+    private func touchMoved(_ slot: Int?, at point: CGPoint, startedAt start: CGPoint) {
         // 前のタッチの終わりを受け取れなかった場合でも、置いた位置が変われば新しいタッチとして扱う
         if session.begin(at: start) {
             touchStart = slot
+            pageSwiping = false
+            swipeSample = nil
+            swipeVelocity = 0
+        }
+        // ページが 2 つ以上あれば、横へ動かしたらページのスワイプ（グループを開いていないときだけ）
+        if !pageSwiping, !pageAnimating, openGroup == nil, store.board.pageCount > 1 {
+            let move = PageSwipe.userVector(CGSize(width: point.x - start.x, height: point.y - start.y),
+                                            iconDegrees: iconAngle)
+            if abs(move.width) > PageSwipe.threshold, abs(move.width) > abs(move.height) * 1.2 {
+                pageSwiping = true
+                highlighted = nil
+            }
+        }
+        if pageSwiping {
+            let move = PageSwipe.userVector(CGSize(width: point.x - start.x, height: point.y - start.y),
+                                            iconDegrees: iconAngle)
+            updatePageSwipe(dx: move.width)
+            return
         }
         // 指が触れている間は、グループの上にある限りレイヤーを開く。
         // 置いた瞬間に少しずれていても、指がグループの上に来た時点で開く（開いた後は離すまで閉じない）
@@ -620,6 +765,12 @@ struct LauncherGridView: View {
 
     private func touchEnded(_ slot: Int?) {
         defer { session.end(); touchStart = nil; highlighted = nil }
+        if pageSwiping {
+            finishPageSwipe()
+            return
+        }
+        // ページが切り替わる途中は起動しない（指の下のアイコンが入れ替わっている途中のため）
+        if pageAnimating { return }
         if let group = openGroup {
             // 指を離したら必ず閉じる。アプリのあるマスの上で離したときだけ起動し、
             // グループ自身のマス、空きマス、格子の外ではホーム階層に戻るだけ。
@@ -633,6 +784,14 @@ struct LauncherGridView: View {
     /// タッチが取り消されたとき（通知センターを引いた、アプリが裏に回ったなど）。何も起動せずに元へ戻す
     private func touchCancelled() {
         guard session.isActive else { return }
+        if pageSwiping {
+            pageSwiping = false
+            pageAnimating = true
+            withAnimation(PageSwipe.animation) { pageOffset = 0 } completion: {
+                incomingPage = nil
+                pageAnimating = false
+            }
+        }
         session.end()
         touchStart = nil
         highlighted = nil
@@ -647,6 +806,12 @@ struct LauncherGridView: View {
     private func openRequestedGroup() {
         guard let id = store.requestedGroup else { return }
         store.requestedGroup = nil
+        // ウィジェットのグループは 1 ページ目の並び。別のページを表示していたら 1 ページ目へ移ってから開く
+        if !pageSlots.contains(where: { $0.value.id == id }),
+           store.board.slots(for: orientation, page: 0).contains(where: { $0.value.id == id }) {
+            resetPageSwipe()
+            store.currentPage = 0
+        }
         if let entry = pageSlots.first(where: { $0.value.id == id }) {
             openGroup = entry.value
             groupSlot = entry.key

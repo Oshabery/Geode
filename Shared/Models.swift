@@ -32,6 +32,13 @@ struct GridLayout: Codable, Hashable {
     var capacity: Int { columns * rows }
 }
 
+/// 2 ページ目以降の配置（iPhone のホーム画面のページと同じ考え方。ユーザーの指定: 配置を 2 パターン目以降も作って切り替える）。
+/// 行と列は 1 ページ目と共通。横の配置は nil の間は縦と同じ
+struct BoardPage: Codable, Hashable {
+    var slots: [Int: LaunchItem] = [:]
+    var landscapeSlots: [Int: LaunchItem]? = nil
+}
+
 /// 盤面の向き。iPad の横画面だけ別の配置を持てる（iPhone は常に縦）
 enum BoardOrientation: Hashable {
     case portrait, landscape
@@ -50,8 +57,15 @@ struct Board: Codable {
     var landscapeSharesGrid: Bool? = nil
     /// 以前の版で保存していた横画面の行と列（今は使わない。読み書きできるように残す）
     var landscapeLayout: GridLayout? = nil
+    /// 2 ページ目以降。1 ページ目は上の slots / landscapeSlots（以前の board.json のまま読めるよう、ここは Optional）
+    var extraPages: [BoardPage]? = nil
 
     static let dockCount = 3
+    /// ページの数の上限
+    static let maxPages = 5
+
+    /// ページの数（1 ページ目を含む）
+    var pageCount: Int { 1 + (extraPages?.count ?? 0) }
 
     /// iPad で設定できる行・列の範囲（横画面の配置もこの範囲に収める）
     static let padColumns = 2...8
@@ -60,7 +74,11 @@ struct Board: Codable {
     /// グリッド（縦・横）とドックの全アイテム（グループの中身は含まない）。
     /// 横の配置は縦の配置のコピーとして始まるので、同じアイテムが 2 回入ることがある
     var topLevelItems: [LaunchItem] {
-        Array(slots.values) + Array((landscapeSlots ?? [:]).values) + Array((dock ?? [:]).values)
+        var items = Array(slots.values) + Array((landscapeSlots ?? [:]).values) + Array((dock ?? [:]).values)
+        for page in extraPages ?? [] {
+            items += Array(page.slots.values) + Array((page.landscapeSlots ?? [:]).values)
+        }
+        return items
     }
 
     // MARK: 向きごとの配置
@@ -71,14 +89,29 @@ struct Board: Codable {
     /// 行と列は縦と横で共通
     func layout(for orientation: BoardOrientation) -> GridLayout { layout }
 
-    /// 向きごとのアイコンの配置。横の配置がまだ無ければ縦と同じ
-    func slots(for orientation: BoardOrientation) -> [Int: LaunchItem] {
+    /// 向きごと・ページごとのアイコンの配置。横の配置がまだ無ければ縦と同じ。無いページは空
+    func slots(for orientation: BoardOrientation, page: Int = 0) -> [Int: LaunchItem] {
+        if page > 0 {
+            guard let pages = extraPages, pages.indices.contains(page - 1) else { return [:] }
+            let p = pages[page - 1]
+            if orientation == .landscape, let landscape = p.landscapeSlots { return landscape }
+            return p.slots
+        }
         if orientation == .landscape, hasLandscapeArrangement, let landscape = landscapeSlots { return landscape }
         return slots
     }
 
-    /// 向きごとの配置を書き換える。横画面を初めて書き換えたときから、横は縦と別の配置になる
-    mutating func setSlots(_ newSlots: [Int: LaunchItem], for orientation: BoardOrientation) {
+    /// 向きごと・ページごとの配置を書き換える。横画面を初めて書き換えたときから、横は縦と別の配置になる
+    mutating func setSlots(_ newSlots: [Int: LaunchItem], for orientation: BoardOrientation, page: Int = 0) {
+        if page > 0 {
+            guard var pages = extraPages, pages.indices.contains(page - 1) else { return }
+            switch orientation {
+            case .portrait: pages[page - 1].slots = newSlots
+            case .landscape: pages[page - 1].landscapeSlots = newSlots
+            }
+            extraPages = pages
+            return
+        }
         switch orientation {
         case .portrait:
             slots = newSlots
@@ -88,14 +121,63 @@ struct Board: Codable {
         }
     }
 
+    // MARK: ページ
+
+    /// ページを最後に足す。source を渡すとそのページの並び（縦と、別にしてあれば横も）を写す。
+    /// 足したページの番号を返す。上限に達していれば nil
+    @discardableResult
+    mutating func addPage(copying source: Int? = nil) -> Int? {
+        guard pageCount < Self.maxPages else { return nil }
+        var page = BoardPage()
+        if let source {
+            page.slots = slots(for: .portrait, page: source)
+            let hasLandscape: Bool
+            if source == 0 {
+                hasLandscape = hasLandscapeArrangement
+            } else if let pages = extraPages, pages.indices.contains(source - 1) {
+                hasLandscape = pages[source - 1].landscapeSlots != nil
+            } else {
+                hasLandscape = false
+            }
+            if hasLandscape { page.landscapeSlots = slots(for: .landscape, page: source) }
+        }
+        extraPages = (extraPages ?? []) + [page]
+        return pageCount - 1
+    }
+
+    /// 2 ページ目以降を消す。1 ページ目（ウィジェットが使う並び）は消さない。消したら true
+    @discardableResult
+    mutating func removePage(_ page: Int) -> Bool {
+        guard page > 0, var pages = extraPages, pages.indices.contains(page - 1) else { return false }
+        pages.remove(at: page - 1)
+        extraPages = pages.isEmpty ? nil : pages
+        return true
+    }
+
     /// 行列数を変える（縦と横で共通なので、横画面の配置も一緒に移す）。同じ行・列の位置へ移し、
     /// はみ出したものは空きマスへ詰める。どちらかが収まらない場合は変えずに false
     mutating func changeLayout(to new: GridLayout) -> Bool {
+        // 全部のページ・向きが収まるか先に確かめてから書き換える（途中で失敗して一部だけ変わらないように）
         guard let portrait = Self.remapPage(slots, from: layout, to: new) else { return false }
-        if hasLandscapeArrangement, let landscape = landscapeSlots {
-            guard let moved = Self.remapPage(landscape, from: layout, to: new) else { return false }
-            landscapeSlots = moved
+        var landscape: [Int: LaunchItem]? = nil
+        if hasLandscapeArrangement, let current = landscapeSlots {
+            guard let moved = Self.remapPage(current, from: layout, to: new) else { return false }
+            landscape = moved
         }
+        var pages = extraPages
+        if var list = pages {
+            for i in list.indices {
+                guard let moved = Self.remapPage(list[i].slots, from: layout, to: new) else { return false }
+                list[i].slots = moved
+                if let current = list[i].landscapeSlots {
+                    guard let moved = Self.remapPage(current, from: layout, to: new) else { return false }
+                    list[i].landscapeSlots = moved
+                }
+            }
+            pages = list
+        }
+        if let landscape { landscapeSlots = landscape }
+        extraPages = pages
         layout = new
         slots = portrait
         return true
@@ -140,6 +222,16 @@ struct Board: Codable {
             if Self.setIcon(file, forItem: id, in: &landscape) { found = true }
             landscapeSlots = landscape
         }
+        if var pages = extraPages {
+            for i in pages.indices {
+                if Self.setIcon(file, forItem: id, in: &pages[i].slots) { found = true }
+                if var landscape = pages[i].landscapeSlots {
+                    if Self.setIcon(file, forItem: id, in: &landscape) { found = true }
+                    pages[i].landscapeSlots = landscape
+                }
+            }
+            extraPages = pages
+        }
         return found
     }
 
@@ -176,6 +268,16 @@ struct Board: Codable {
         if var docked = dock {
             if Self.clearBadge(id, in: &docked) { cleared = true }
             dock = docked
+        }
+        if var pages = extraPages {
+            for i in pages.indices {
+                if Self.clearBadge(id, in: &pages[i].slots) { cleared = true }
+                if var landscape = pages[i].landscapeSlots {
+                    if Self.clearBadge(id, in: &landscape) { cleared = true }
+                    pages[i].landscapeSlots = landscape
+                }
+            }
+            extraPages = pages
         }
         return cleared
     }
@@ -319,6 +421,10 @@ enum SharedStorage {
         landscapeGroup.children = [4: item("Side", "rectangle.landscape.rotate")]
         board.slots = [0: a, 1: b, 2: c, 7: d, 12: group]
         board.setSlots([15: a, 16: b, 17: c, 10: e, 1: landscapeGroup], for: .landscape)
+        // 2 ページ目（ページの切り替えの確認用）
+        if ProcessInfo.processInfo.arguments.contains("-GeodeSamplePages") {
+            board.extraPages = [BoardPage(slots: [4: item("Page2", "2.circle.fill")])]
+        }
         return board
     }
 

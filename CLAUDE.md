@@ -42,6 +42,8 @@ xcodebuild -project Geode.xcodeproj -scheme Geode -destination 'generic/platform
 - 本体の操作（`App/SystemActions.swift`）: ショートカット App のアクション名（日本語）と消音モードのアクションの有無は記憶ベース。ショートカット経由のライトが点いたままになるか。Geode で上げた画面の明るさが Geode を離れても保たれるか。ミュージックの操作で許可を求められるか、再生状態の通知が届くか
 - グローのライト（`glowLight`）: 文字・記号・縁・下のボタンの見やすさ、オン / オフの分かりやすさ、明るい画面の上でグループ階層の背景が暗く見えるか（初回の配色）
 - iPad: 実機での回転の見え方（グリッドが動かないか、黒い部分が出ないか、逆さ向き）、横向きでのグリッドのタッチ位置と編集のドラッグ、Split View / Stage Manager の小さなウィンドウ、ボタン（上の角）とグリッドの重なり
+- ページ: 実機でのスワイプの手ざわり（指への付き方、切り替わる距離と速さ）、iPad の横向きでスワイプの向きが持った向きの左右になっているか、編集モードで端に運んで隣のページへ移す操作
+- iPad のウィンドウ: 最小の大きさ（幅 400 × 高さ 160）がどこまで守られるか、横に細長いウィンドウでの見え方（上のボタンがグリッドに重なる、アイコンが小さくなる）
 - グローの傾き: 光が動く向きが自然か（`GlowLight.direction` の符号）、滑らかさ、寝転んだときの挙動、発熱や電池の減り
 
 変更したらビルドして確認すること。シミュレータでは他アプリの URL スキームをほとんど開けない（「起動エラー」になるのは正常）ので、起動の確認は実機で行う。
@@ -57,6 +59,7 @@ xcodebuild -project Geode.xcodeproj -scheme Geode -destination 'generic/platform
 | `App/EditGridView.swift` | 編集モード（追加・削除・ドラッグ移動） |
 | `App/ItemEditor.swift` | アクション / グループの編集シート |
 | `App/AppTray.swift` | 編集モードのアプリのトレイ（ドラッグ・タップで置く） |
+| `App/Pages.swift` | ページ（配置の 2 パターン目以降）のスワイプの計算、ページの点、編集モードのページの操作 |
 | `App/AppCatalog.swift` | 内蔵のアプリ辞書（URL スキーム） |
 | `App/CatalogStore.swift` | 辞書全体（内蔵 + ユーザー登録 + 実機一覧）、非表示の管理 |
 | `App/AppPicker.swift` | アプリ選択、非表示の項目、辞書への登録フォーム |
@@ -73,6 +76,8 @@ xcodebuild -project Geode.xcodeproj -scheme Geode -destination 'generic/platform
 ## 設計上の決まり
 
 - **グリッド**: スロット番号は `row * columns + column`。アイコンは正方形で、格子を表示領域（上部バーと下部ボタンの間）の中央に置く。横・縦の間隔（`gridGap` / `gridGapY`）は隣のアイコンとの距離で設定値そのまま、外側の余白（`outerMargin`）は端から最低限あける距離でアイコンの最大サイズを決める。余裕のある方向では端までの距離が設定より広くなる（仕様）。上下の位置（`gridOffsetY`）で格子全体をずらせるが、表示領域からはみ出さない範囲まで（空いている高さの分だけ）。アイコンの大きさ（`iconScale`）はグリッドを変えない（ユーザーの指定）: マス（`GridMetrics.slotSide` / `slotSize` / `pitch`）は大きさ 100% で割り付け、アイコン（`tile`）だけを各マスの中心を基準に縮める（名前の幅はマスの幅）。間隔は 100% のときのアイコン同士の距離。位置・当たり判定・グリッド線はすべて `GridMetrics` の値を使う
+- **ページ（ユーザーの指定: 配置の 2 パターン目を作って切り替える。iPhone のホーム画面のようにスワイプで）**: 1 ページ目はこれまでの `Board.slots` / `landscapeSlots`、2 ページ目以降は `Board.extraPages`（`BoardPage`、Optional。以前の board.json もそのまま読める）。行と列は全ページ共通で、各ページが縦と横の並びを持つ（横は nil の間は縦と同じ）。上限は `Board.maxPages` = 5。表示しているページは `BoardStore.currentPage`（`UserDefaults` の `currentPage`、次に開いたときも同じページ。UI テストは毎回 1 ページ目）。並びは必ず `slots(for:page:)` / `setSlots(_:for:page:)` を通す。盤面全体をたどる処理（`topLevelItems`・`setIcon`・`clearBadge`・`changeLayout`）は全ページを含める（`changeLayout` は全ページが収まるときだけ変える）。ウィジェットとそのグループの選択は 1 ページ目だけ（ウィジェットから 1 ページ目のグループを開くときは 1 ページ目へ移る）。通常モード: ページが 2 つ以上あれば、横へ 14pt 以上動かすとページのスワイプ（`LauncherGridView` の `TouchSurface` で受ける。指に付いてアイコンだけが横へすべり、隣のページが入ってくる。グリッド線と背景は動かさない。ページの幅の 25% 以上動かすか速くはじくと切り替え、端のページではゴムのように戻る。スワイプ中・切り替わりの最中は起動しない。グループの上で指を置いたときは今までどおりすぐ開くので、スワイプはアイコンや空きマスから始める）。ページの点（`PageDots`）は iPhone ではグリッドとホームインジケータの間、iPad はウィンドウの下（持った向きの下）に出し、押すとそのページへすべって切り替わる（`BoardStore.pageRequest`）。iPad では「持った向きの左右」を `PageSwipe.userVector` / `canvasVector`（`geodeIconAngle` で回す）でキャンバスの向きに直す。編集モード: 上のバーの中央にページの操作（`EditPageControl`: ‹ 点 ›、メニューで空のページを追加・このページを複製して追加・このページを削除。1 ページ目は消せない。中身があれば確かめてから消す）、グリッドの上で横に大きくスワイプしても切り替わる（アイコンのドラッグ・取っ手・グループの中では切り替えない）。アイコンを持ったまま左右の端で 0.6 秒止めると隣のページの空きマスへ移してそのページを開く（新しいページは作らない）。単体テストは `BoardPageTests` / `PageSwipeTests`、UI テストは `testPagesSwipeAndEdit`（起動引数 `-GeodeSamplePages` で見本の盤面に 2 ページ目）
+- **iPad のウィンドウの大きさ**: ユーザーの指定で、ウィンドウを横に細長く縮められるよう、`UIWindowScene.sizeRestrictions.minimumSize` を `CanvasRotation.minimumWindowSize`（幅 400 × 高さ 160）にする（`FixedCanvasController.viewDidAppear`）。iPadOS は「できるだけ守る」扱いで、システムの最小の方が大きければそちらになる。小さなウィンドウでもグリッドが無くならないよう、グリッドの四辺の空き（ボタンとステータスバーの分）は短い辺の 1/5 までにする（全画面では今までどおり）
 - **画面下端**: iOS は下端付近のタッチをホームへのスワイプか見分けるために遅らせる。設定「下端のタッチを優先する」（`preferBottomTouches`、既定オフ）で `.defersSystemGestures(on: .bottom)` を有効にできる（代わりにホームへ戻るのは 2 回スワイプ）
 - **当たり判定**: `GridMetrics.slot(at:)` は格子の外で nil を返す（格子の外周から `edgeHitSlop` = 24pt までは一番近いマスに当てる。外周のアイコンだけ反応しにくかったため）。それより外でのタップや指を離す操作では何も起動しない
 - **グリッド線**: 各アイコンを同じ大きさのボックス（アイコン + 間隔の半分ずつ）で区切る。一番外側の枠線は引かない（ユーザーの指定）。濃さは `gridLineOpacity`（0.05...1、1 が既定）を色指定あり・なしの両方に掛ける。アプリ名を表示しているときは「アイコン + 名前」のまとまりがボックスの中央に来る

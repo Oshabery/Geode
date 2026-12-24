@@ -74,6 +74,42 @@ final class GeodeUITests: XCTestCase {
 
     /// 編集モードのドラッグ: さっと落とすと入れ替え、グループの上で止まってから離すとグループに入る、
     /// アクションの上で止まってから離すと 2 つを中身にした新しいグループができる
+    /// ページ（配置の 2 パターン目）: 横のスワイプで切り替わる。編集モードでページを複製・削除できる
+    func testPagesSwipeAndEdit() {
+        let app = launch(["-GeodeSampleBoard", "-GeodeSamplePages"])
+        XCTAssertTrue(app.staticTexts["Alpha"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["Page2"].exists)
+        let window = app.windows.firstMatch
+        // アイコンの無いところから左へスワイプ（途中でグループの上を通っても開かない）
+        let right = window.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: 0.62))
+        let left = window.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.62))
+        right.press(forDuration: 0.05, thenDragTo: left)
+        XCTAssertTrue(app.staticTexts["Page2"].waitForExistence(timeout: 5), "2 ページ目へ移った")
+        XCTAssertFalse(app.staticTexts["Alpha"].exists)
+        capture(app, "pages-01-second")
+        left.press(forDuration: 0.05, thenDragTo: right)
+        XCTAssertTrue(app.staticTexts["Alpha"].waitForExistence(timeout: 5), "1 ページ目へ戻った")
+
+        // 編集モード: 今のページ（1 ページ目）を複製すると、3 ページ目ができてそこへ移る
+        app.buttons["編集"].tap()
+        let menu = app.buttons["geode-page-menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        menu.tap()
+        app.buttons["このページを複製して追加"].tap()
+        let dots = app.descendants(matching: .any)["geode-page-dots"].firstMatch
+        let three = expectation(for: NSPredicate(format: "value == '3 / 3'"), evaluatedWith: dots)
+        wait(for: [three], timeout: 5)
+        XCTAssertTrue(app.staticTexts["Alpha"].exists, "複製したページに同じ並び")
+        capture(app, "pages-02-duplicated")
+
+        // 削除（中身があるので確かめてから）
+        menu.tap()
+        app.buttons["このページを削除"].tap()
+        app.buttons["ページを削除"].tap()
+        let two = expectation(for: NSPredicate(format: "value == '2 / 2'"), evaluatedWith: dots)
+        wait(for: [two], timeout: 5)
+    }
+
     func testDragToSwapAndGroup() {
         let app = launch(["-GeodeSampleBoard"])
         app.buttons["編集"].tap()
