@@ -709,7 +709,9 @@ struct LauncherGridView: View {
             incomingPage = (page, side)
             pageOffset = 0
         }
-        complete(to: page, side: side)
+        // 隣のページを横に置いてから、次の周回ですべらせる（同じ更新の中で始めると、すべらずにふわっと出てしまう）
+        pageAnimating = true
+        DispatchQueue.main.async { complete(to: page, side: side) }
     }
 
     private func resetPageSwipe() {
