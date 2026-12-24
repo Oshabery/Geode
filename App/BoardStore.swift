@@ -208,7 +208,8 @@ final class BoardStore: ObservableObject {
         let pageIndex = currentPage
         for app in CatalogStore.shared.detected where !existing.contains(app.scheme) {
             var page = board.slots(for: orientation, page: pageIndex)
-            guard let free = (0..<board.layout(for: orientation).capacity).first(where: { page[$0] == nil }) else { break }
+            guard let free = (0..<board.layout(for: orientation, page: pageIndex).capacity).first(where: { page[$0] == nil })
+            else { break }
             var item = LaunchItem(kind: .action, name: app.name, urlString: app.scheme, symbol: app.symbol)
             item.iconFile = await IconService.icon(for: app)
             page[free] = item
@@ -227,7 +228,7 @@ final class BoardStore: ObservableObject {
     func addFromTray(_ entry: TrayEntry, orientation: BoardOrientation) -> Bool {
         let item = entry.makeItem()
         var page = board.slots(for: orientation, page: currentPage)
-        let layout = board.layout
+        let layout = board.layout(for: orientation, page: currentPage)
         if let slot = editingGroupSlot, var group = page[slot], group.kind == .group {
             guard let free = GridDrop.nearestFreeSlots(around: slot, occupied: Set(group.children.keys), layout: layout).first
             else { return false }
@@ -255,7 +256,9 @@ final class BoardStore: ObservableObject {
     /// ページを足してそこへ移る。duplicate なら今のページの並びを写す。上限なら false
     func addPage(duplicate: Bool) -> Bool {
         var b = board
-        guard let page = b.addPage(copying: duplicate ? currentPage : nil) else { return false }
+        // 行と列は今のページと同じで始める（あとでページごとに変えられる）
+        guard let page = b.addPage(copying: duplicate ? currentPage : nil,
+                                   layout: b.layout(for: .portrait, page: currentPage)) else { return false }
         board = b
         currentPage = page
         return true
@@ -279,7 +282,8 @@ final class BoardStore: ObservableObject {
         var source = b.slots(for: orientation, page: currentPage)
         var destination = b.slots(for: orientation, page: target)
         guard let item = source[slot],
-              let free = (0..<b.layout.capacity).first(where: { destination[$0] == nil }) else { return false }
+              let free = (0..<b.layout(for: orientation, page: target).capacity).first(where: { destination[$0] == nil })
+        else { return false }
         source[slot] = nil
         destination[free] = item
         b.setSlots(source, for: orientation, page: currentPage)
@@ -299,12 +303,46 @@ final class BoardStore: ObservableObject {
         }
     }
 
-    /// 行列数を変更（縦と横で共通。iPad の横画面の配置も一緒に移す）。どちらかが収まらない場合は変えずに false。
+    /// 今のページの行列数を変更（ページごと。縦と横で共通なので、iPad の横画面の配置も一緒に移す）。
+    /// どちらかが収まらない場合は変えずに false
     func applyLayout(_ new: GridLayout) -> Bool {
         var b = board
-        guard b.changeLayout(to: new) else { return false }
+        guard b.changeLayout(to: new, page: currentPage) else { return false }
         board = b
         return true
+    }
+
+    // MARK: 編集前に戻す
+
+    /// 編集モードに入ったときの盤面とページ（「編集前に戻す」で使う）
+    private(set) var editSnapshot: (board: Board, page: Int)?
+
+    func beginEditing() {
+        editSnapshot = (board, currentPage)
+    }
+
+    func endEditing() {
+        editSnapshot = nil
+    }
+
+    /// 編集モードに入ってから盤面を変えたか
+    var editChanged: Bool {
+        guard let snapshot = editSnapshot else { return false }
+        return snapshot.board != board
+    }
+
+    /// 編集モードに入る前の盤面に戻す（追加・削除・移動・行と列・ページの追加や削除をすべて取り消す）
+    func revertEditing() {
+        guard let snapshot = editSnapshot else { return }
+        editingGroupSlot = nil
+        board = snapshot.board
+        currentPage = min(snapshot.page, board.pageCount - 1)
+    }
+
+    /// 盤面をまるごと置き換える（設定画面の「編集前に戻す」用）
+    func restore(_ snapshot: Board) {
+        editingGroupSlot = nil
+        board = snapshot
     }
 
     private func cleanUpIcons() {

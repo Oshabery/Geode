@@ -16,9 +16,9 @@ enum CanvasRotation {
     static let coordinateSpace = "geodeCanvas"
 
     /// iPad のウィンドウ（Stage Manager・iPadOS 26 のウィンドウ）を縮められる一番小さい大きさ。
-    /// ユーザーの指定: 横に細長くできるように、高さは低く、幅は広めにする。
+    /// ユーザーの指定: もっと小さく（横に細長くも）できるように。小さいときはスライドで選ぶ表示になる（`CompactStrip`）。
     /// iPadOS は「できるだけ守る」扱いで、システムの決まりの方が大きければそちらになる
-    static let minimumWindowSize = CGSize(width: 400, height: 160)
+    static let minimumWindowSize = CGSize(width: 160, height: 100)
 
     /// 画面の向き → ウィンドウが端末に対して回っている角度（度。SwiftUI の rotationEffect と同じく時計回りが正）。
     /// landscapeRight はホームボタン側が右（端末を反時計回りに 90° 回した持ち方）

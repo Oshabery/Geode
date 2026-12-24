@@ -37,6 +37,9 @@ struct GridLayout: Codable, Hashable {
 struct BoardPage: Codable, Hashable {
     var slots: [Int: LaunchItem] = [:]
     var landscapeSlots: [Int: LaunchItem]? = nil
+    /// このページの行と列（ユーザーの指定: ページごとに決められる）。nil は 1 ページ目と同じ
+    /// （行と列がページごとになる前に作ったページ用。1 ページ目の行と列を変えるときに、その時点の値で固定する）
+    var layout: GridLayout? = nil
 }
 
 /// 盤面の向き。iPad の横画面だけ別の配置を持てる（iPhone は常に縦）
@@ -44,7 +47,7 @@ enum BoardOrientation: Hashable {
     case portrait, landscape
 }
 
-struct Board: Codable {
+struct Board: Codable, Equatable {
     var layout = GridLayout()
     var slots: [Int: LaunchItem] = [:]
     /// 画面下部の 3 つのボタン（0...2）。既存の board.json に無くても読めるよう Optional
@@ -67,9 +70,11 @@ struct Board: Codable {
     /// ページの数（1 ページ目を含む）
     var pageCount: Int { 1 + (extraPages?.count ?? 0) }
 
-    /// iPad で設定できる行・列の範囲（横画面の配置もこの範囲に収める）
-    static let padColumns = 2...8
-    static let padRows = 3...10
+    /// 設定できる行・列の範囲（ユーザーの指定: どれも 1 まで減らせる）。横画面の配置もこの範囲に収める
+    static let padColumns = 1...8
+    static let padRows = 1...10
+    static let phoneColumns = 1...5
+    static let phoneRows = 1...8
 
     /// グリッド（縦・横）とドックの全アイテム（グループの中身は含まない）。
     /// 横の配置は縦の配置のコピーとして始まるので、同じアイテムが 2 回入ることがある
@@ -86,8 +91,13 @@ struct Board: Codable {
     /// 横画面用の配置を持っているか（今のグリッド用に保存されたものだけ）
     var hasLandscapeArrangement: Bool { landscapeSharesGrid == true && landscapeSlots != nil }
 
-    /// 行と列は縦と横で共通
-    func layout(for orientation: BoardOrientation) -> GridLayout { layout }
+    /// ページの行と列（縦と横で共通）。1 ページ目は layout、2 ページ目以降はそのページの layout（無ければ 1 ページ目と同じ）
+    func layout(for orientation: BoardOrientation, page: Int = 0) -> GridLayout {
+        if page > 0, let pages = extraPages, pages.indices.contains(page - 1), let own = pages[page - 1].layout {
+            return own
+        }
+        return layout
+    }
 
     /// 向きごと・ページごとのアイコンの配置。横の配置がまだ無ければ縦と同じ。無いページは空
     func slots(for orientation: BoardOrientation, page: Int = 0) -> [Int: LaunchItem] {
@@ -126,9 +136,11 @@ struct Board: Codable {
     /// ページを最後に足す。source を渡すとそのページの並び（縦と、別にしてあれば横も）を写す。
     /// 足したページの番号を返す。上限に達していれば nil
     @discardableResult
-    mutating func addPage(copying source: Int? = nil) -> Int? {
+    mutating func addPage(copying source: Int? = nil, layout pageLayout: GridLayout? = nil) -> Int? {
         guard pageCount < Self.maxPages else { return nil }
         var page = BoardPage()
+        // 行と列: 指定があればそれ、複製なら元のページと同じ、どちらでもなければ 1 ページ目と同じ
+        page.layout = pageLayout ?? source.map { layout(for: .portrait, page: $0) } ?? layout
         if let source {
             page.slots = slots(for: .portrait, page: source)
             let hasLandscape: Bool
@@ -156,28 +168,37 @@ struct Board: Codable {
 
     /// 行列数を変える（縦と横で共通なので、横画面の配置も一緒に移す）。同じ行・列の位置へ移し、
     /// はみ出したものは空きマスへ詰める。どちらかが収まらない場合は変えずに false
-    mutating func changeLayout(to new: GridLayout) -> Bool {
-        // 全部のページ・向きが収まるか先に確かめてから書き換える（途中で失敗して一部だけ変わらないように）
-        guard let portrait = Self.remapPage(slots, from: layout, to: new) else { return false }
+    /// ページの行と列を変える（ユーザーの指定: ページごと）。そのページの縦と横の並びを一緒に移す。
+    /// どちらかが収まらない場合は何も変えずに false
+    mutating func changeLayout(to new: GridLayout, page: Int = 0) -> Bool {
+        let old = layout(for: .portrait, page: page)
+        if page > 0 {
+            guard var pages = extraPages, pages.indices.contains(page - 1) else { return false }
+            var target = pages[page - 1]
+            // 収まるか先に確かめてから書き換える（途中で失敗して一部だけ変わらないように）
+            guard let portrait = Self.remapPage(target.slots, from: old, to: new) else { return false }
+            if let current = target.landscapeSlots {
+                guard let moved = Self.remapPage(current, from: old, to: new) else { return false }
+                target.landscapeSlots = moved
+            }
+            target.slots = portrait
+            target.layout = new
+            pages[page - 1] = target
+            extraPages = pages
+            return true
+        }
+        guard let portrait = Self.remapPage(slots, from: old, to: new) else { return false }
         var landscape: [Int: LaunchItem]? = nil
         if hasLandscapeArrangement, let current = landscapeSlots {
-            guard let moved = Self.remapPage(current, from: layout, to: new) else { return false }
+            guard let moved = Self.remapPage(current, from: old, to: new) else { return false }
             landscape = moved
         }
-        var pages = extraPages
-        if var list = pages {
-            for i in list.indices {
-                guard let moved = Self.remapPage(list[i].slots, from: layout, to: new) else { return false }
-                list[i].slots = moved
-                if let current = list[i].landscapeSlots {
-                    guard let moved = Self.remapPage(current, from: layout, to: new) else { return false }
-                    list[i].landscapeSlots = moved
-                }
-            }
-            pages = list
+        // 1 ページ目と同じ行と列を使っていたページ（行と列がページごとになる前に作ったもの）は、今の行と列のまま残す
+        if var pages = extraPages {
+            for i in pages.indices where pages[i].layout == nil { pages[i].layout = old }
+            extraPages = pages
         }
         if let landscape { landscapeSlots = landscape }
-        extraPages = pages
         layout = new
         slots = portrait
         return true

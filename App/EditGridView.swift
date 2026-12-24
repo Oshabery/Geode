@@ -187,8 +187,8 @@ struct EditGridView: View {
     // MARK: 行と列（取っ手・ピンチ）
 
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
-    private var columnRange: ClosedRange<Int> { isPad ? Board.padColumns : 2...5 }
-    private var rowRange: ClosedRange<Int> { isPad ? Board.padRows : 3...8 }
+    private var columnRange: ClosedRange<Int> { isPad ? Board.padColumns : Board.phoneColumns }
+    private var rowRange: ClosedRange<Int> { isPad ? Board.padRows : Board.phoneRows }
 
     /// グリッドの右端（列）と下端（行）に取っ手を出す
     @ViewBuilder

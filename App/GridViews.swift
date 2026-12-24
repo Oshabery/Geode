@@ -516,8 +516,16 @@ struct LauncherGridView: View {
     /// 持った向きから見たページの幅（ページを横へすべらせる距離）
     private var pageWidth: CGFloat { max(PageSwipe.pageWidth(of: gridSize, iconDegrees: iconAngle), 1) }
 
+    /// ページの寸法（行と列はページごと）
+    private func pageMetrics(for page: Int, size: CGSize) -> GridMetrics {
+        GridMetrics(size: size, layout: store.board.layout(for: orientation, page: page), showLabels: showLabels,
+                    gapX: gridGapX, gapY: gridGapY, iconScale: iconScale,
+                    labelSpacing: labelSpacing, outerMargin: outerMargin, offsetY: gridOffsetY)
+    }
+
     /// ページのアイコン。ずらす量は持った向きでの横の量で、キャンバスの向きに直して動かす
-    private func pageCells(_ page: Int, metrics: GridMetrics, offset: CGFloat) -> some View {
+    private func pageCells(_ page: Int, size: CGSize, offset: CGFloat) -> some View {
+        let metrics = pageMetrics(for: page, size: size)
         let slots = store.board.slots(for: orientation, page: page)
         let isCurrent = page == store.currentPage
         return GridCells(metrics: metrics, itemID: { slot in
@@ -534,16 +542,15 @@ struct LauncherGridView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let metrics = GridMetrics(size: geo.size, layout: store.board.layout(for: orientation), showLabels: showLabels,
-                                      gapX: gridGapX, gapY: gridGapY, iconScale: iconScale,
-                                      labelSpacing: labelSpacing, outerMargin: outerMargin, offsetY: gridOffsetY)
+            let metrics = pageMetrics(for: store.currentPage, size: geo.size)
             ZStack {
+                // グリッド線はページの行と列に合わせる（スワイプ中は今のページのまま。切り替わったら新しいページの線になる）
                 if showGridLines { GridLines(metrics: metrics) }
                 // iPad を回して縦と横の配置が切り替わるとき、同じアイコンが新しい位置へ動いて見えるよう、中身で識別する。
                 // ページのスワイプ中は、隣のページのアイコンが横から入ってくる（グリッド線と背景は動かさない）
-                pageCells(store.currentPage, metrics: metrics, offset: pageOffset)
+                pageCells(store.currentPage, size: geo.size, offset: pageOffset)
                 if let incoming = incomingPage {
-                    pageCells(incoming.page, metrics: metrics, offset: pageOffset + CGFloat(incoming.side) * pageWidth)
+                    pageCells(incoming.page, size: geo.size, offset: pageOffset + CGFloat(incoming.side) * pageWidth)
                 }
 
                 if let group = openGroup {

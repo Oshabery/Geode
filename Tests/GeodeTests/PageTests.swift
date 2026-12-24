@@ -74,23 +74,57 @@ final class BoardPageTests: XCTestCase {
         XCTAssertNil(board.slots(for: .portrait, page: 1)[1]?.showBadge)
     }
 
-    func testChangeLayoutMovesEveryPageOrNothing() {
+    /// 行と列はページごと（ユーザーの指定）。変えたページの並びだけが移る
+    func testLayoutIsPerPage() {
         var board = Board()                    // 3 列 × 6 行
         board.slots[5] = item("p")             // 2 行目 3 列目
-        board.addPage()
+        board.addPage(layout: GridLayout(columns: 3, rows: 6))
         board.setSlots([4: item("q")], for: .portrait, page: 1)   // 2 行目 2 列目
-        XCTAssertTrue(board.changeLayout(to: GridLayout(columns: 4, rows: 6)))
-        XCTAssertEqual(board.slots[6]?.name, "p")
+        XCTAssertTrue(board.changeLayout(to: GridLayout(columns: 4, rows: 6), page: 1))
+        XCTAssertEqual(board.layout(for: .portrait, page: 1), GridLayout(columns: 4, rows: 6))
         XCTAssertEqual(board.slots(for: .portrait, page: 1)[5]?.name, "q")
+        // 1 ページ目はそのまま
+        XCTAssertEqual(board.layout, GridLayout(columns: 3, rows: 6))
+        XCTAssertEqual(board.slots[5]?.name, "p")
 
-        // 2 ページ目が収まらないときは、1 ページ目も含めて何も変えない
+        XCTAssertTrue(board.changeLayout(to: GridLayout(columns: 1, rows: 1), page: 0))
+        XCTAssertEqual(board.slots[0]?.name, "p")
+        XCTAssertEqual(board.layout(for: .portrait, page: 1), GridLayout(columns: 4, rows: 6))
+    }
+
+    /// 行と列がページごとになる前に作ったページ（layout が nil）は、1 ページ目の行と列を変えても今のまま残る
+    func testOlderPagesKeepTheirLayoutWhenTheFirstPageChanges() {
+        var board = Board()
+        board.extraPages = [BoardPage(slots: [5: item("old")])]
+        XCTAssertEqual(board.layout(for: .portrait, page: 1), GridLayout(columns: 3, rows: 6))
+        XCTAssertTrue(board.changeLayout(to: GridLayout(columns: 5, rows: 6)))
+        XCTAssertEqual(board.layout(for: .portrait, page: 1), GridLayout(columns: 3, rows: 6))
+        XCTAssertEqual(board.slots(for: .portrait, page: 1)[5]?.name, "old")
+    }
+
+    func testChangeLayoutRefusesWhenItemsDoNotFit() {
+        var board = Board()
+        board.addPage()
         var full: [Int: LaunchItem] = [:]
         for i in 0..<board.layout.capacity { full[i] = item("x\(i)") }
         board.setSlots(full, for: .portrait, page: 1)
-        let before = board.slots
-        XCTAssertFalse(board.changeLayout(to: GridLayout(columns: 2, rows: 3)))
-        XCTAssertEqual(board.layout, GridLayout(columns: 4, rows: 6))
-        XCTAssertEqual(board.slots, before)
+        let before = board
+        XCTAssertFalse(board.changeLayout(to: GridLayout(columns: 2, rows: 3), page: 1))
+        XCTAssertEqual(board, before)
+    }
+
+    func testDuplicatedPageKeepsItsLayout() {
+        var board = Board()
+        XCTAssertTrue(board.changeLayout(to: GridLayout(columns: 2, rows: 2)))
+        let page = board.addPage(copying: 0)
+        XCTAssertEqual(page.map { board.layout(for: .portrait, page: $0) }, GridLayout(columns: 2, rows: 2))
+    }
+
+    func testRangesGoDownToOne() {
+        XCTAssertEqual(Board.padColumns.lowerBound, 1)
+        XCTAssertEqual(Board.padRows.lowerBound, 1)
+        XCTAssertEqual(Board.phoneColumns.lowerBound, 1)
+        XCTAssertEqual(Board.phoneRows.lowerBound, 1)
     }
 
     func testRoundTrip() throws {
@@ -138,5 +172,25 @@ final class PageSwipeTests: XCTestCase {
         XCTAssertFalse(PageSwipe.shouldCommit(offset: 150, velocity: 900, side: 1, pageWidth: 400))
         // 前のページ（side -1）へは右へ
         XCTAssertTrue(PageSwipe.shouldCommit(offset: 150, velocity: 0, side: -1, pageWidth: 400))
+    }
+}
+
+final class CompactStripTests: XCTestCase {
+    func testRowsFollowTheHeight() {
+        // 低いウィンドウでも 1 行は出す
+        XCTAssertEqual(CompactStrip.layout(height: 40, showLabels: true).rows, 1)
+        XCTAssertGreaterThanOrEqual(CompactStrip.layout(height: 40, showLabels: true).icon, CompactStrip.iconMin)
+        let tall = CompactStrip.layout(height: 400, showLabels: true)
+        XCTAssertGreaterThan(tall.rows, 1)
+        XCTAssertLessThanOrEqual(tall.icon, CompactStrip.iconMax)
+        // 行がすべて高さに収まる
+        XCTAssertLessThanOrEqual(CGFloat(tall.rows) * tall.rowHeight + CGFloat(tall.rows - 1) * CompactStrip.spacing, 400)
+        // 名前を消すと同じ高さにより多く並ぶ
+        XCTAssertGreaterThanOrEqual(CompactStrip.layout(height: 400, showLabels: false).rows, tall.rows)
+    }
+
+    func testOrderFollowsSlotNumbers() {
+        let a = LaunchItem(kind: .action, name: "a"), b = LaunchItem(kind: .action, name: "b")
+        XCTAssertEqual(CompactStrip.ordered([7: b, 2: a]).map(\.name), ["a", "b"])
     }
 }
