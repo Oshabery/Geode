@@ -18,6 +18,14 @@ final class GeodeUITests: XCTestCase {
         return app
     }
 
+    /// row の高さで、画面の x 座標 fromX から toX まで横にすばやくスワイプする（座標は row を基準に決める）
+    private func swipe(across row: XCUIElement, fromX: CGFloat, toX: CGFloat) {
+        let base = row.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+        let start = base.withOffset(CGVector(dx: fromX - row.frame.minX, dy: 0))
+        let end = base.withOffset(CGVector(dx: toX - row.frame.minX, dy: 0))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+    }
+
     private func capture(_ app: XCUIApplication, _ name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name
@@ -79,17 +87,17 @@ final class GeodeUITests: XCTestCase {
         let app = launch(["-GeodeSampleBoard", "-GeodeSamplePages"])
         XCTAssertTrue(app.staticTexts["Alpha"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["Page2"].exists)
-        let window = app.windows.firstMatch
-        // アイコンの無いところから左へスワイプ（途中でグループの上を通っても開かない）
-        let right = window.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: 0.62))
-        let left = window.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.62))
-        right.press(forDuration: 0.05, thenDragTo: left)
+        // スワイプの位置は、画面の中のアイコンの名前と上のボタンを基準に決める
+        // （app.windows.firstMatch は、機種によって Geode の画面ではないウィンドウを指すことがある）
+        let leftX = app.buttons["設定"].frame.midX, rightX = app.buttons["編集"].frame.midX
+        // 右から左へスワイプ（途中でグループの上を通っても開かない）
+        swipe(across: app.staticTexts["Alpha"], fromX: rightX, toX: leftX)
         let moved = app.staticTexts["Page2"].waitForExistence(timeout: 5)
         capture(app, "pages-00-after-swipe")   // 失敗したときに、スワイプのあとの画面を見られるように
         XCTAssertTrue(moved, "2 ページ目へ移った")
         XCTAssertFalse(app.staticTexts["Alpha"].exists)
         capture(app, "pages-01-second")
-        left.press(forDuration: 0.05, thenDragTo: right)
+        swipe(across: app.staticTexts["Page2"], fromX: leftX, toX: rightX)
         XCTAssertTrue(app.staticTexts["Alpha"].waitForExistence(timeout: 5), "1 ページ目へ戻った")
 
         // 編集モード: 今のページ（1 ページ目）を複製すると、3 ページ目ができてそこへ移る
