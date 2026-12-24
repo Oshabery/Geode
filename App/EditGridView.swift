@@ -19,6 +19,10 @@ struct EditGridView: View {
     var reservedItem: LaunchItem? = nil
     /// グループの中を編集しているとき: グループ自身のマスをタップした（グループの名前やアイコンを編集する）
     var onReservedTap: (() -> Void)? = nil
+    /// グループの中を編集しているとき: 中身（マスの番号）をグループの外へ出す。編集画面からは直した内容も渡す
+    var onTakeOut: ((Int, LaunchItem?) -> Bool)? = nil
+    /// グループの外（ホームの今のページ）に、出したアイテムを置く空きマスがあるか
+    var canTakeOut = false
     /// 編集している並びの向き（アイコンを隣のページへ移すときに使う）
     var orientation: BoardOrientation = .portrait
     @EnvironmentObject private var store: BoardStore
@@ -88,6 +92,10 @@ struct EditGridView: View {
                 EditGridView(slots: childrenBinding(open.slot), layout: layout, allowGroups: false,
                              reservedSlot: open.slot, reservedItem: open.item,
                              onReservedTap: { target = EditorTarget(slot: open.slot, item: open.item) },
+                             onTakeOut: { child, edited in
+                                 GridDrop.takeOut(&slots, child: child, from: open.slot, layout: layout, edited: edited)
+                             },
+                             canTakeOut: GridDrop.slotOutside(slots, group: open.slot, layout: layout) != nil,
                              orientation: orientation)
                     .transition(.opacity)
             } else {
@@ -114,7 +122,12 @@ struct EditGridView: View {
                 slots[t.slot] = nil
                 if !isGroupLayer && store.editingGroupSlot == t.slot { store.editingGroupSlot = nil }
             }
-            ItemEditor(item: t.item, onDelete: onDelete) { saved in
+            // グループの中身の編集時だけ、「グループの外に出す」を出す
+            let takeOut: ((LaunchItem) -> Void)? = isGroupLayer && slots[t.slot] != nil ? { edited in
+                let ok = onTakeOut?(t.slot, edited) ?? false
+                UINotificationFeedbackGenerator().notificationOccurred(ok ? .success : .error)
+            } : nil
+            ItemEditor(item: t.item, onDelete: onDelete, onTakeOut: takeOut, canTakeOut: canTakeOut) { saved in
                 let isNew = slots[t.slot] == nil
                 slots[t.slot] = saved
                 // 新しく作ったグループは、そのまま中身の配置へ進む
@@ -366,14 +379,15 @@ struct EditGridView: View {
 
     // MARK: ドラッグ
 
-    /// 指の下のマスが変わった。落とし先を示し、重ねられる相手なら、少し止まったら「グループに入れる」に切り替える
+    /// 指の下のマスが変わった。落とし先を示し、重ねられる相手なら、少し止まったら「グループに入れる」に切り替える。
+    /// グループの中では、グループ自身のマスが「外に出す」の落とし先になる（待たずに切り替える）
     private func updateHover(_ target: Int?, from: Int) {
-        let next = (target == from || target == reservedSlot) ? nil : target
+        let next = (target == from || (target == reservedSlot && !canTakeOut)) ? nil : target
         guard next != hoverSlot else { return }
         dwellTask?.cancel()
         withAnimation(GlassRules.Motion.snappy(reduceMotion: reduceMotion)) {
             hoverSlot = next
-            mergeSlot = nil
+            mergeSlot = next != nil && next == reservedSlot ? next : nil
         }
         guard let next else { return }
         UISelectionFeedbackGenerator().selectionChanged()
@@ -391,7 +405,10 @@ struct EditGridView: View {
     private func endDrag(from slot: Int, at target: Int?) {
         dwellTask?.cancel()
         withAnimation(GlassRules.Motion.snappy(reduceMotion: reduceMotion)) {
-            if let target, target == mergeSlot {
+            if let target, target == mergeSlot, target == reservedSlot {
+                let ok = onTakeOut?(slot, nil) ?? false
+                UINotificationFeedbackGenerator().notificationOccurred(ok ? .success : .error)
+            } else if let target, target == mergeSlot {
                 if GridDrop.merge(&slots, moving: slot, onto: target, layout: layout) {
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                 } else {
@@ -421,6 +438,23 @@ struct EditGridView: View {
                         .offset(y: -4)
                         .accessibilityHidden(true)
                 }
+                // 中身を持ち上げている間は、ここに重ねると外に出せることを示す
+                .overlay(alignment: .top) {
+                    if dragFrom != nil {
+                        Text(canTakeOut ? "外に出す" : "空きなし")
+                            .font(.caption.bold())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(.black.opacity(0.7)))
+                            .frame(width: metrics.tile, height: metrics.tile)
+                            .transition(.opacity)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .scaleEffect(mergeSlot == slot ? 1.12 : 1)
                 .modifier(OrientationReveal(token: revealToken,
                                             delay: OrientationReveal.delay(slot: slot, layout: layout),
                                             hidden: iconsHidden))
@@ -432,6 +466,7 @@ struct EditGridView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
                 .accessibilityHint("グループの名前とアイコンを編集")
+                .accessibilityIdentifier("geode-group-self")
         } else if let item = slots[slot] {
             TileView(item: item, metrics: metrics)
                 .modifier(OrientationReveal(token: revealToken,

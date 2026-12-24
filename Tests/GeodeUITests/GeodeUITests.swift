@@ -154,6 +154,45 @@ final class GeodeUITests: XCTestCase {
         app.buttons["編集を完了"].tap()
     }
 
+    /// グループの中身を外に出す: グループ自身のアイコンに重ねて離す / 編集画面の「グループの外に出す」
+    func testTakeOutOfGroup() {
+        let app = launch(["-GeodeSampleBoard"])
+        app.buttons["編集"].tap()
+        let folder = app.staticTexts["Folder"], child = app.staticTexts["Child"], alpha = app.staticTexts["Alpha"]
+        let back = app.buttons["geode-editing-group"]
+        XCTAssertTrue(folder.waitForExistence(timeout: 5))
+
+        // ドラッグで出す
+        folder.tap()
+        XCTAssertTrue(child.waitForExistence(timeout: 5))
+        let groupSelf = app.descendants(matching: .any).matching(identifier: "geode-group-self").firstMatch
+        XCTAssertTrue(groupSelf.exists)
+        child.press(forDuration: 0.3, thenDragTo: groupSelf, withVelocity: .default, thenHoldForDuration: 0.5)
+        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: child)
+        wait(for: [gone], timeout: 5)
+        back.tap()
+        XCTAssertTrue(alpha.waitForExistence(timeout: 5))
+        XCTAssertTrue(child.waitForExistence(timeout: 5), "ホームに出た")
+        capture(app, "08-take-out-drag")
+
+        // グループに戻してから、編集画面のボタンで出す
+        child.press(forDuration: 0.3, thenDragTo: folder, withVelocity: .default, thenHoldForDuration: 1.2)
+        let inside = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: child)
+        wait(for: [inside], timeout: 5)
+        folder.tap()
+        XCTAssertTrue(child.waitForExistence(timeout: 5))
+        child.tap()
+        let takeOut = app.buttons["グループの外に出す"]
+        XCTAssertTrue(takeOut.waitForExistence(timeout: 5))
+        takeOut.tap()
+        let goneAgain = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: child)
+        wait(for: [goneAgain], timeout: 5)
+        back.tap()
+        XCTAssertTrue(alpha.waitForExistence(timeout: 5))
+        XCTAssertTrue(child.waitForExistence(timeout: 5), "ホームに出た")
+        app.buttons["編集を完了"].tap()
+    }
+
     /// トレイ: 開いて「本体の操作」の項目をタップすると空いているマスに置かれ、ドラッグすると落としたマスに置かれる
     func testTrayPlacesItems() {
         let app = launch(["-GeodeSampleBoard"])

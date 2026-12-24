@@ -382,6 +382,24 @@ enum GridDrop {
         slots[from] = nil
         return true
     }
+
+    /// group のマスのグループから出したアイテムを置くマス（グループに一番近い空き）。いっぱいなら nil
+    static func slotOutside(_ slots: [Int: LaunchItem], group: Int, layout: GridLayout) -> Int? {
+        nearestFreeSlots(around: group, occupied: Set(slots.keys), layout: layout).first
+    }
+
+    /// グループの中身（child のマス）を、グループの外の一番近い空きマスへ出す。edited を渡すとその内容で出す。
+    /// 空きマスが無い・中身が無いときは何も変えずに false（空になったグループは残す）
+    @discardableResult
+    static func takeOut(_ slots: inout [Int: LaunchItem], child: Int, from group: Int, layout: GridLayout,
+                        edited: LaunchItem? = nil) -> Bool {
+        guard var source = slots[group], source.kind == .group, let item = source.children[child],
+              let free = slotOutside(slots, group: group, layout: layout) else { return false }
+        source.children[child] = nil
+        slots[group] = source
+        slots[free] = edited ?? item
+        return true
+    }
 }
 
 enum SharedStorage {

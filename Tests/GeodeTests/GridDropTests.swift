@@ -61,6 +61,42 @@ final class GridDropTests: XCTestCase {
         XCTAssertEqual(slots[0]?.name, "A")
     }
 
+    /// グループの中身を外に出すと、グループに一番近い空きマスへ移る。空になったグループは残る
+    func testTakeOutMovesTheChildNextToTheGroup() {
+        var group = LaunchItem(kind: .group, name: "G")
+        group.children = [0: action("in")]
+        var slots: [Int: LaunchItem] = [4: group, 1: action("A")]
+        XCTAssertTrue(GridDrop.takeOut(&slots, child: 0, from: 4, layout: layout))
+        XCTAssertEqual(slots[3]?.name, "in")   // 上（1）は使用中なので左
+        XCTAssertEqual(slots[1]?.name, "A")
+        XCTAssertEqual(slots[4]?.children.count, 0)
+        XCTAssertEqual(slots.count, 3)
+    }
+
+    /// 編集画面から出すときは、直した内容で出る
+    func testTakeOutKeepsTheEdits() {
+        var group = LaunchItem(kind: .group, name: "G")
+        var edited = action("in")
+        group.children = [0: edited]
+        edited.name = "renamed"
+        var slots: [Int: LaunchItem] = [4: group]
+        XCTAssertTrue(GridDrop.takeOut(&slots, child: 0, from: 4, layout: layout, edited: edited))
+        XCTAssertEqual(slots[1]?.name, "renamed")
+        XCTAssertEqual(slots[1]?.id, edited.id)
+    }
+
+    /// ホームに空きが無い・中身が無いときは何も変わらない
+    func testTakeOutIsRefusedWithoutRoom() {
+        var group = LaunchItem(kind: .group, name: "G")
+        group.children = [0: action("in")]
+        var slots: [Int: LaunchItem] = [4: group]
+        XCTAssertFalse(GridDrop.takeOut(&slots, child: 5, from: 4, layout: layout))
+        for i in 0..<layout.capacity where i != 4 { slots[i] = action("a\(i)") }
+        XCTAssertFalse(GridDrop.takeOut(&slots, child: 0, from: 4, layout: layout))
+        XCTAssertEqual(slots[4]?.children[0]?.name, "in")
+        XCTAssertEqual(slots[0]?.name, "a0")
+    }
+
     /// トレイから置いたアイテムのアイコン画像は、どこにあっても（グループの中、横の並び）ID で差し替わる
     func testSetIconFindsTheItemAnywhere() {
         var board = Board()

@@ -7,6 +7,10 @@ struct ItemEditor: View {
     @State var item: LaunchItem
     /// 指定すると編集画面の一番下に「削除」ボタンを出す
     var onDelete: (() -> Void)? = nil
+    /// 指定すると「グループの外に出す」ボタンを出す（グループの中身の編集時）。直した内容ごと外へ出す
+    var onTakeOut: ((LaunchItem) -> Void)? = nil
+    /// グループの外に空きマスがあるか（無ければボタンを押せなくして理由を出す）
+    var canTakeOut = true
     let onSave: (LaunchItem) -> Void
 
     @State private var photo: PhotosPickerItem?
@@ -30,13 +34,18 @@ struct ItemEditor: View {
         Binding(get: { item.baseHSB ?? Theme.defaultTint }, set: { item.baseColor = $0.rawValue })
     }
 
-    /// 保存して閉じる。名前が空のときは仮の名前を付ける。
-    private func save() {
+    /// 保存する内容。名前が空のときは仮の名前を付ける。
+    private var finished: LaunchItem {
         var saved = item
         if saved.name.trimmingCharacters(in: .whitespaces).isEmpty {
             saved.name = saved.kind == .group ? "グループ" : "アクション"
         }
-        onSave(saved)
+        return saved
+    }
+
+    /// 保存して閉じる
+    private func save() {
+        onSave(finished)
         dismiss()
     }
 
@@ -107,6 +116,19 @@ struct ItemEditor: View {
                             Text("グループの中身は、編集モードでグループをタップすると、ホーム画面と同じグリッドの上でアクションと同じように配置できます。")
                         }
                         if let note { Text(note).foregroundStyle(.orange) }
+                    }
+                }
+
+                if let onTakeOut {
+                    Section {
+                        Button("グループの外に出す") {
+                            onTakeOut(finished)
+                            dismiss()
+                        }
+                        .disabled(!canTakeOut)
+                    } footer: {
+                        Text(canTakeOut ? "ホーム画面の、グループに一番近い空きマスへ移します。"
+                                        : "ホーム画面のこのページに空きマスがありません。")
                     }
                 }
 
