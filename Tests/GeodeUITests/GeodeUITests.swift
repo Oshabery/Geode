@@ -84,7 +84,9 @@ final class GeodeUITests: XCTestCase {
         let right = window.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: 0.62))
         let left = window.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.62))
         right.press(forDuration: 0.05, thenDragTo: left)
-        XCTAssertTrue(app.staticTexts["Page2"].waitForExistence(timeout: 5), "2 ページ目へ移った")
+        let moved = app.staticTexts["Page2"].waitForExistence(timeout: 5)
+        capture(app, "pages-00-after-swipe")   // 失敗したときに、スワイプのあとの画面を見られるように
+        XCTAssertTrue(moved, "2 ページ目へ移った")
         XCTAssertFalse(app.staticTexts["Alpha"].exists)
         capture(app, "pages-01-second")
         left.press(forDuration: 0.05, thenDragTo: right)

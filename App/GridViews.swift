@@ -296,23 +296,31 @@ struct TouchSurface: UIViewRepresentable {
         var cancelled: (() -> Void)?
         private weak var tracked: UITouch?
         private var start: CGPoint = .zero
+        /// 最後に知らせた指の位置
+        private var last: CGPoint = .zero
 
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
             guard tracked == nil, let touch = touches.first else { return }
             tracked = touch
             start = touch.location(in: self)
+            last = start
             began?(start)
         }
 
         override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
             guard let touch = tracked, touches.contains(touch) else { return }
-            moved?(touch.location(in: self), start)
+            last = touch.location(in: self)
+            moved?(last, start)
         }
 
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
             guard let touch = tracked, touches.contains(touch) else { return }
             tracked = nil
-            ended?(touch.location(in: self))
+            let point = touch.location(in: self)
+            // 速くはじくと、離すまでに動きの通知が届かないことがある（離した位置だけが分かる）。
+            // その分も動きとして知らせてから離す（ページのスワイプを見落とさないように）
+            if point != last { moved?(point, start) }
+            ended?(point)
         }
 
         override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
