@@ -26,6 +26,7 @@ struct SettingsView: View {
     @State private var snapshot: SettingsSnapshot?
     @State private var confirmRevert = false
     @AppStorage(CompactStrip.settingKey) private var compactStrip = true
+    @AppStorage(CompactMode.settingKey) private var compactMode = CompactMode.auto.rawValue
 
     private var isGlow: Bool { uiStyle == UIStyle.glow.rawValue }
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
@@ -171,12 +172,17 @@ struct SettingsView: View {
             Toggle("下端のタッチを優先する", isOn: $preferBottomTouches)
             if isPad {
                 Toggle("小さなウィンドウではスライドで選ぶ", isOn: $compactStrip)
+                if compactStrip {
+                    Picker("小さなウィンドウの並べ方", selection: $compactMode) {
+                        ForEach(CompactMode.allCases) { Text($0.title).tag($0.rawValue) }
+                    }
+                }
             }
         } header: {
             Text("操作")
         } footer: {
             Text("オンにすると一番下の行がすぐ反応します。代わりに、Geode を表示している間は下端を 2 回スワイプしてホームへ戻ります。"
-                 + (isPad ? "\nウィンドウを小さくしてアイコンが小さくなりすぎるときは、行と列をウィンドウに合わせて並べ直し、横にスライドしてアプリを選べるようにします。" : ""))
+                 + (isPad ? "\nウィンドウを小さくしてアイコンが小さくなりすぎるときは、アプリをウィンドウに合わせて並べ直し、スライドして選べるようにします。「一列」は横長なら横 1 行、縦長なら縦 1 列、「グリッド」は幅に合わせて並べます。「自動」は横長なら一列、縦長ならグリッドです。" : ""))
         }
     }
 

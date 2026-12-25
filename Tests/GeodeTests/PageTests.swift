@@ -176,32 +176,57 @@ final class PageSwipeTests: XCTestCase {
 }
 
 final class CompactStripTests: XCTestCase {
-    func testRowsFollowTheHeight() {
-        // 低いウィンドウでも 1 行は出す
-        XCTAssertEqual(CompactStrip.layout(height: 40, showLabels: true).rows, 1)
-        XCTAssertGreaterThanOrEqual(CompactStrip.layout(height: 40, showLabels: true).icon, CompactStrip.iconMin)
-        let tall = CompactStrip.layout(height: 400, showLabels: true)
-        XCTAssertGreaterThan(tall.rows, 1)
-        XCTAssertLessThanOrEqual(tall.icon, CompactStrip.iconMax)
-        // 行がすべて高さに収まる
-        XCTAssertLessThanOrEqual(CGFloat(tall.rows) * tall.rowHeight + CGFloat(tall.rows - 1) * CompactStrip.spacing, 400)
-        // 名前を消すと同じ高さにより多く並ぶ
-        XCTAssertGreaterThanOrEqual(CompactStrip.layout(height: 400, showLabels: false).rows, tall.rows)
-    }
-
-    /// 横長のウィンドウでは、高さに余裕があっても必ず 1 行（ユーザーの指定）
-    func testWideWindowsAlwaysUseOneRow() {
+    /// 一列・横長: どの高さでも 1 行が高さに収まる（ユーザーの指定）
+    func testRowFitsTheHeight() {
         for height in stride(from: CGFloat(40), through: 400, by: 20) {
-            let strip = CompactStrip.layout(height: height, showLabels: true, singleRow: true)
-            XCTAssertEqual(strip.rows, 1)
-            XCTAssertLessThanOrEqual(strip.rowHeight, height, "高さ \(height) に収まる")
-            XCTAssertLessThanOrEqual(strip.icon, CompactStrip.singleRowIconMax)
+            let row = CompactStrip.row(height: height, showLabels: true)
+            XCTAssertLessThanOrEqual(row.rowHeight, height, "高さ \(height) に収まる")
+            XCTAssertLessThanOrEqual(row.icon, CompactStrip.singleRowIconMax)
         }
         // 低いときは名前を消してアイコンを大きく保ち、余裕があれば名前も出す
-        XCTAssertFalse(CompactStrip.layout(height: 60, showLabels: true, singleRow: true).labels)
-        XCTAssertGreaterThanOrEqual(CompactStrip.layout(height: 60, showLabels: true, singleRow: true).icon, 44)
-        XCTAssertTrue(CompactStrip.layout(height: 120, showLabels: true, singleRow: true).labels)
-        XCTAssertFalse(CompactStrip.layout(height: 120, showLabels: false, singleRow: true).labels)
+        XCTAssertFalse(CompactStrip.row(height: 60, showLabels: true).labels)
+        XCTAssertGreaterThanOrEqual(CompactStrip.row(height: 60, showLabels: true).icon, 44)
+        XCTAssertTrue(CompactStrip.row(height: 120, showLabels: true).labels)
+        XCTAssertFalse(CompactStrip.row(height: 120, showLabels: false).labels)
+    }
+
+    /// 一列・縦長: 1 列が幅に収まる
+    func testColumnFitsTheWidth() {
+        for width in stride(from: CGFloat(80), through: 400, by: 20) {
+            let column = CompactStrip.column(width: width, showLabels: true)
+            XCTAssertEqual(column.columns, 1)
+            XCTAssertLessThanOrEqual(column.icon, width)
+            XCTAssertLessThanOrEqual(column.icon, CompactStrip.singleRowIconMax)
+        }
+    }
+
+    /// グリッド: 列の数が幅で変わり、幅に収まる。低いウィンドウでも 1 行は全部見える
+    func testGridColumnsFollowTheWidth() {
+        for width in stride(from: CGFloat(100), through: 700, by: 50) {
+            let grid = CompactStrip.grid(size: CGSize(width: width, height: 300), showLabels: true)
+            XCTAssertGreaterThanOrEqual(grid.columns, 1)
+            XCTAssertLessThanOrEqual(CGFloat(grid.columns) * (grid.icon + CompactStrip.spacing), width)
+        }
+        let narrow = CompactStrip.grid(size: CGSize(width: 200, height: 300), showLabels: true)
+        let broad = CompactStrip.grid(size: CGSize(width: 500, height: 300), showLabels: true)
+        XCTAssertGreaterThan(broad.columns, narrow.columns)
+        XCTAssertFalse(CompactStrip.snapsRows(broad, height: 300))
+
+        let low = CompactStrip.grid(size: CGSize(width: 400, height: 60), showLabels: true)
+        XCTAssertLessThanOrEqual(low.rowHeight, 60)
+        XCTAssertGreaterThan(low.columns, 1)
+        XCTAssertTrue(CompactStrip.snapsRows(low, height: 60))
+    }
+
+    /// 並べ方: 自動は横長なら一列、縦長ならグリッド。選んだものはウィンドウの形に関わらずそのまま
+    func testCompactModeChoice() {
+        XCTAssertTrue(CompactMode.usesLine("auto", wide: true))
+        XCTAssertFalse(CompactMode.usesLine("auto", wide: false))
+        for wide in [true, false] {
+            XCTAssertTrue(CompactMode.usesLine("line", wide: wide))
+            XCTAssertFalse(CompactMode.usesLine("grid", wide: wide))
+        }
+        XCTAssertTrue(CompactMode.usesLine("unknown", wide: true), "知らない値は自動として扱う")
     }
 
     /// 端まで送ってさらに引っぱると隣のページへ。途中で離した・勢いで端に当たっただけでは変わらない

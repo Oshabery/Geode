@@ -3,8 +3,9 @@ import SwiftUI
 /// iPad の小さなウィンドウ用の「スライドで選ぶ」表示（ユーザーの指定: ウィンドウを小さくすると、
 /// 行と列がウィンドウの大きさに合わせて変わり、横にスライドしてアプリを選べる）。
 /// グリッドのマスが小さくなりすぎるとき（`CompactStrip.threshold` 未満）に、普段のグリッドの代わりに出す。
-/// 並びは今のページのマスの番号順（左上から右へ、上から下へ）。横長のウィンドウでは必ず 1 行（ユーザーの指定）、
-/// 縦長のウィンドウでは行の数が高さで決まる。入りきらない分は横へ続く（横にスクロール）。グループを押すと、その中身に入れ替わる（先頭の「‹」で戻る）
+/// 並びは今のページのマスの番号順（左上から右へ、上から下へ）。並べ方（`CompactMode`）は「一列」と「グリッド」から選べる
+/// （ユーザーの指定）。一列は、横長のウィンドウでは横 1 行（横にスクロール）、縦長では縦 1 列（縦にスクロール）。
+/// グリッドは、幅に入るだけ列を並べて縦にスクロールする。グループを押すと、その中身に入れ替わる（先頭の「‹」で戻る）
 enum CompactStrip {
     /// 設定「小さなウィンドウではスライドで選ぶ」（iPad。既定オン）
     static let settingKey = "compactStrip"
@@ -26,22 +27,43 @@ enum CompactStrip {
     /// 横長のウィンドウの高さがこれより低いときは、上下の余白も使い、設定・アイコン・ページの点を横 1 列に置く（pt）
     static let lowHeight: CGFloat = 160
 
-    /// 高さから、行の数・アイコンの大きさ・1 行の高さ・名前を出すかを決める（行の数は 1 以上。singleRow なら必ず 1）
-    static func layout(height: CGFloat, showLabels: Bool, singleRow: Bool = false)
-        -> (rows: Int, icon: CGFloat, rowHeight: CGFloat, labels: Bool) {
-        let label = showLabels ? labelHeight + labelGap : 0
-        if singleRow {
-            let usable = max(height - 2 * singleRowMargin, 0)
-            let labels = showLabels && usable - label >= labelIconMin
-            let used = labels ? label : 0
-            let icon = min(singleRowIconMax, max(iconMin, usable - used))
-            return (1, icon, icon + used, labels)
-        }
-        let usable = max(height - spacing, 0)
-        let rows = max(1, Int((usable + spacing) / (iconMax + label + spacing)))
-        let perRow = (usable - CGFloat(rows - 1) * spacing) / CGFloat(rows)
-        let icon = min(iconMax, max(iconMin, perRow - label))
-        return (rows, icon, icon + label, showLabels)
+    /// 並びの寸法。columns は縦にスクロールするときの列の数（横 1 行のときは 1）
+    struct Layout: Equatable {
+        var columns = 1
+        var icon: CGFloat
+        var labels: Bool
+        /// アイコンと名前を合わせた高さ
+        var rowHeight: CGFloat { icon + (labels ? CompactStrip.labelHeight + CompactStrip.labelGap : 0) }
+    }
+
+    /// 高さに 1 行だけ入れるときの、アイコンの大きさ（limit まで）と名前を出すか。低いときは名前を消してアイコンを大きく保つ
+    private static func fit(height: CGFloat, limit: CGFloat, showLabels: Bool) -> Layout {
+        let usable = max(height - 2 * singleRowMargin, 0)
+        let labels = showLabels && usable - labelHeight - labelGap >= labelIconMin
+        let used = labels ? labelHeight + labelGap : 0
+        return Layout(icon: min(limit, max(iconMin, usable - used)), labels: labels)
+    }
+
+    /// 横 1 行（一列・横長のウィンドウ）: 高さでアイコンの大きさが決まる
+    static func row(height: CGFloat, showLabels: Bool) -> Layout {
+        fit(height: height, limit: singleRowIconMax, showLabels: showLabels)
+    }
+
+    /// 縦 1 列（一列・縦長のウィンドウ）: 幅でアイコンの大きさが決まる
+    static func column(width: CGFloat, showLabels: Bool) -> Layout {
+        Layout(icon: min(singleRowIconMax, max(iconMin, width - 2 * spacing)), labels: showLabels)
+    }
+
+    /// グリッド: 幅に入るだけ列を並べる（1 列以上）。とても低いウィンドウでも 1 行は全部見える大きさにする
+    static func grid(size: CGSize, showLabels: Bool) -> Layout {
+        var layout = fit(height: size.height, limit: iconMax, showLabels: showLabels)
+        layout.columns = max(1, Int((size.width - spacing) / (layout.icon + spacing)))
+        return layout
+    }
+
+    /// 縦のスクロールで、1 行しか入らない低いウィンドウか（行ごとに止めて、いつも 1 行がきちんと見えるようにする）
+    static func snapsRows(_ layout: Layout, height: CGFloat) -> Bool {
+        height < 2 * layout.rowHeight + spacing
     }
 
     /// 1 ページ分の並びを、マスの番号順に並べたもの
@@ -50,10 +72,46 @@ enum CompactStrip {
     }
 }
 
+/// 小さなウィンドウの並べ方（ユーザーの指定: 一列とグリッドを選べるように）
+enum CompactMode: String, CaseIterable, Identifiable {
+    case auto, line, grid
+
+    static let settingKey = "compactMode"
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .auto: "自動"
+        case .line: "一列"
+        case .grid: "グリッド"
+        }
+    }
+
+    /// 一列にするか。自動は、横長のウィンドウなら一列、縦長ならグリッド
+    static func usesLine(_ setting: String, wide: Bool) -> Bool {
+        switch CompactMode(rawValue: setting) ?? .auto {
+        case .auto: wide
+        case .line: true
+        case .grid: false
+        }
+    }
+}
+
+/// 縦のスクロールを行ごとに止める（pitch が nil なら普段どおり）
+private struct RowSnap: ScrollTargetBehavior {
+    let pitch: CGFloat?
+    func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
+        guard let pitch, pitch > 0 else { return }
+        target.rect.origin.y = (target.rect.origin.y / pitch).rounded() * pitch
+    }
+}
+
 struct CompactStripView: View {
     let orientation: BoardOrientation
-    /// 必ず 1 行に並べる（横長のウィンドウ）
-    var singleRow = false
+    /// 一列に並べる（false ならグリッド）
+    let line: Bool
+    /// 横長のウィンドウか（一列のとき、横 1 行か縦 1 列か）
+    let wide: Bool
     @EnvironmentObject private var store: BoardStore
     @AppStorage("showLabels") private var showLabels = true
     @AppStorage("uiStyle") private var uiStyle = UIStyle.standard.rawValue
@@ -78,10 +136,11 @@ struct CompactStripView: View {
 
     var body: some View {
         GeometryReader { geo in
-            // ページが変わると、並びごと入れ替えて（id）、次のページは右から、前のページは左から入ってくる
+            // ページが変わると、並びごと入れ替えて（id）、次のページは右（縦のスクロールでは下）から、前のページは左（上）から入ってくる
             ZStack(alignment: .topLeading) {
                 strip(size: geo.size)
-                    .id(store.currentPage)
+                    // 並べ方が変わったときも作り直す（スクロールの向きが変わるため）
+                    .id("\(store.currentPage)-\(line)-\(wide)")
                     .transition(pageTransition)
             }
         }
@@ -98,11 +157,16 @@ struct CompactStripView: View {
         .onChange(of: orientation) { _, _ in openGroupID = nil }
     }
 
-    /// 新しいページの入り方。減らす設定ではフェードだけ
+    /// 横にスクロールするか（一列・横長のとき）。ほかは縦
+    private var horizontal: Bool { line && wide }
+
+    /// 新しいページの入り方（スクロールの向きに合わせる）。並べ方の切り替え・減らす設定ではフェードだけ
     private var pageTransition: AnyTransition {
-        let side: CGFloat = store.currentPage >= (shownPage ?? store.currentPage) ? 1 : -1
-        guard !reduceMotion else { return .opacity }
-        return .asymmetric(insertion: .offset(x: 90 * side).combined(with: .opacity), removal: .opacity)
+        let distance = 90 * CGFloat((store.currentPage - (shownPage ?? store.currentPage)).signum())
+        guard !reduceMotion, distance != 0 else { return .opacity }
+        return .asymmetric(insertion: .offset(x: horizontal ? distance : 0, y: horizontal ? 0 : distance)
+                                .combined(with: .opacity),
+                           removal: .opacity)
     }
 
     /// 最後のアプリの先まで引っぱった（side = 1）/ 先頭より手前へ引っぱった（-1）: 隣のページへ
@@ -112,40 +176,69 @@ struct CompactStripView: View {
         withAnimation(GlassRules.Motion.fluid(reduceMotion: reduceMotion)) { _ = store.showPage(page + side) }
     }
 
+    /// 並び全体の ID（最後までスクロールするときに使う）
+    private static let contentID = "geode-compact-content"
+
     /// 今のページのアプリの並び
     private func strip(size: CGSize) -> some View {
-        let layout = CompactStrip.layout(height: size.height, showLabels: showLabels, singleRow: singleRow)
+        let layout = !line ? CompactStrip.grid(size: size, showLabels: showLabels)
+            : wide ? CompactStrip.row(height: size.height, showLabels: showLabels)
+            : CompactStrip.column(width: size.width, showLabels: showLabels)
         let page = store.currentPage
         let items = CompactStrip.ordered(pageSlots)
+        let horizontal = self.horizontal
+        let snaps = !horizontal && CompactStrip.snapsRows(layout, height: size.height)
+        // 1 行ずつ止めるときは、その行がウィンドウの上下の中央に来る余白にする
+        let edge = snaps ? max((size.height - layout.rowHeight) / 2, 0) : CompactStrip.spacing
         return ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHGrid(rows: Array(repeating: GridItem(.fixed(layout.rowHeight), spacing: CompactStrip.spacing),
-                                      count: layout.rows),
-                          spacing: CompactStrip.spacing) {
-                    if let group = openGroup {
-                        backTile(size: layout.icon, labels: layout.labels)
-                        ForEach(CompactStrip.ordered(group.children)) { child in
-                            tile(child, size: layout.icon, labels: layout.labels)
+            ScrollView(horizontal ? .horizontal : .vertical, showsIndicators: false) {
+                Group {
+                    if horizontal {
+                        LazyHGrid(rows: [GridItem(.fixed(layout.rowHeight))], spacing: CompactStrip.spacing) {
+                            tiles(items, layout: layout)
                         }
+                        .padding(.horizontal, CompactStrip.spacing)
+                        .frame(minHeight: size.height)
                     } else {
-                        ForEach(items) { item in
-                            tile(item, size: layout.icon, labels: layout.labels)
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 0),
+                                                 count: layout.columns),
+                                  spacing: CompactStrip.spacing) {
+                            tiles(items, layout: layout)
                         }
+                        .padding(.horizontal, CompactStrip.spacing / 2)
+                        .padding(.vertical, edge)
+                        .frame(width: size.width)
                     }
                 }
-                .padding(.horizontal, CompactStrip.spacing)
-                .frame(minHeight: size.height)
                 .background {
-                    StripPagePull(canTurn: { side in
+                    StripPagePull(vertical: !horizontal, canTurn: { side in
                         openGroupID == nil && (0..<store.board.pageCount).contains(page + side)
                     }, onTurn: { turnPage($0, from: page) })
                 }
                 .animation(GlassRules.Motion.fluid(reduceMotion: reduceMotion), value: openGroupID)
+                .id(Self.contentID)
             }
+            .scrollTargetBehavior(RowSnap(pitch: snaps ? layout.rowHeight + CompactStrip.spacing : nil))
             .accessibilityIdentifier("geode-compact-strip")
             .onAppear {
-                if enterAtEnd, let last = items.last { proxy.scrollTo(last.id, anchor: .trailing) }
+                // 並び全体（外側の余白も含む）の終わりに合わせる
+                if enterAtEnd { proxy.scrollTo(Self.contentID, anchor: horizontal ? .trailing : .bottom) }
                 enterAtEnd = false
+            }
+        }
+    }
+
+    /// 並べるもの: ページのアイテム、またはグループの中身（先頭に「‹」）
+    @ViewBuilder
+    private func tiles(_ items: [LaunchItem], layout: CompactStrip.Layout) -> some View {
+        if let group = openGroup {
+            backTile(size: layout.icon, labels: layout.labels)
+            ForEach(CompactStrip.ordered(group.children)) { child in
+                tile(child, size: layout.icon, labels: layout.labels)
+            }
+        } else {
+            ForEach(items) { item in
+                tile(item, size: layout.icon, labels: layout.labels)
             }
         }
     }
@@ -219,7 +312,7 @@ enum CompactPager {
     static let edgeSlop: CGFloat = 16
 
     /// 切り替える側（次のページ = 1、前のページ = -1、切り替えないなら nil）。
-    /// offset はスクロールの位置、start...end は止まれる範囲、velocity は指の速さ（左へ動かすと負）、
+    /// offset はスクロールの位置、start...end は止まれる範囲、velocity は指の速さ（左・上へ動かすと負）、
     /// began は指を置いたときの位置（途中から勢いよく送って端に当たっただけでは切り替えない）
     static func side(offset: CGFloat, start: CGFloat, end: CGFloat, velocity: CGFloat, began: CGFloat) -> Int? {
         let past = offset - end, before = start - offset
@@ -232,6 +325,8 @@ enum CompactPager {
 /// 並びの UIScrollView の指の動きを読み、端を越えて引っぱって離したときに知らせる。
 /// SwiftUI では「離した」ことが iOS 18 以降でしか分からないので、UIKit で読む（スクロール自体は変えない）
 private struct StripPagePull: UIViewRepresentable {
+    /// 縦のスクロールか（false なら横）
+    let vertical: Bool
     let canTurn: (Int) -> Bool
     let onTurn: (Int) -> Void
 
@@ -274,7 +369,7 @@ private struct StripPagePull: UIViewRepresentable {
             while let current = next, !(current is UIScrollView) { next = current.superview }
             guard let scroll = next as? UIScrollView else { return }
             // アプリが少なくて全部見えているときも、引っぱってページを切り替えられるようにする
-            scroll.alwaysBounceHorizontal = true
+            if parent.vertical { scroll.alwaysBounceVertical = true } else { scroll.alwaysBounceHorizontal = true }
             scroll.panGestureRecognizer.addTarget(self, action: #selector(pan(_:)))
             self.scroll = scroll
         }
@@ -284,11 +379,17 @@ private struct StripPagePull: UIViewRepresentable {
             scroll = nil
         }
 
+        /// スクロールの向きの位置
+        private func position(in scroll: UIScrollView) -> CGFloat {
+            parent.vertical ? scroll.contentOffset.y : scroll.contentOffset.x
+        }
+
         private func side(in scroll: UIScrollView, velocity: CGFloat) -> Int? {
             let inset = scroll.adjustedContentInset
-            let start = -inset.left
-            let end = max(start, scroll.contentSize.width + inset.right - scroll.bounds.width)
-            guard let side = CompactPager.side(offset: scroll.contentOffset.x, start: start, end: end,
+            let start = parent.vertical ? -inset.top : -inset.left
+            let end = max(start, parent.vertical ? scroll.contentSize.height + inset.bottom - scroll.bounds.height
+                                                 : scroll.contentSize.width + inset.right - scroll.bounds.width)
+            guard let side = CompactPager.side(offset: position(in: scroll), start: start, end: end,
                                                velocity: velocity, began: began),
                   parent.canTurn(side) else { return nil }
             return side
@@ -298,7 +399,7 @@ private struct StripPagePull: UIViewRepresentable {
             guard let scroll else { return }
             switch recognizer.state {
             case .began:
-                began = scroll.contentOffset.x
+                began = position(in: scroll)
                 armed = nil
                 haptic.prepare()
             case .changed:
@@ -307,7 +408,8 @@ private struct StripPagePull: UIViewRepresentable {
                 armed = now
             case .ended:
                 armed = nil
-                if let side = side(in: scroll, velocity: recognizer.velocity(in: scroll).x) { parent.onTurn(side) }
+                let speed = recognizer.velocity(in: scroll)
+                if let side = side(in: scroll, velocity: parent.vertical ? speed.y : speed.x) { parent.onTurn(side) }
             default:
                 armed = nil
             }

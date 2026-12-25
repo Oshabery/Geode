@@ -39,6 +39,7 @@ struct ContentView: View {
     @State private var confirmRevertEdit = false
     /// 小さなウィンドウでスライドで選ぶ表示にするか（iPad）と、その判断に使うグリッドの設定
     @AppStorage(CompactStrip.settingKey) private var compactStrip = true
+    @AppStorage(CompactMode.settingKey) private var compactMode = CompactMode.auto.rawValue
     @AppStorage("showLabels") private var showLabels = true
     @AppStorage("gridGap") private var gridGapX = GridDefaults.gapX
     @AppStorage("gridGapY") private var gridGapY = GridDefaults.gapY
@@ -117,16 +118,20 @@ struct ContentView: View {
         return metrics.slotSide < CompactStrip.threshold
     }
 
-    /// iPad の小さなウィンドウ: 横に長ければアイコンを 1 行にしてボタンを左右に、縦に長ければボタンを上に置き、残りでスライドで選ぶ。
+    /// iPad の小さなウィンドウ: 横に長ければボタンを左右に、縦に長ければ上に置き、残りでスライドで選ぶ。
     /// low（横長でとても低い）では、上下の余白も使って設定・アイコン・ページの点を横 1 列に置く。
-    /// この高さではグリッドを編集できないので、編集ボタンは出さない（ウィンドウを高くすると出る）
+    /// この高さではグリッドを編集できないので、編集ボタンは出さない（ウィンドウを高くすると出る）。
+    /// 一列 / グリッドの切り替えボタンは、アプリを並べる幅が残るときだけ出す（狭いときは設定で選ぶ）
     @ViewBuilder
-    private func compactContent(wide: Bool, low: Bool) -> some View {
+    private func compactContent(window: CGSize, wide: Bool, low: Bool) -> some View {
         let bottom: CGFloat = store.board.pageCount > 1 ? 24 : 6
+        let line = CompactMode.usesLine(compactMode, wide: wide)
+        let strip = CompactStripView(orientation: orientation, line: line, wide: wide)
         if low {
             HStack(spacing: 8) {
                 settingsButton
-                CompactStripView(orientation: orientation, singleRow: true)
+                strip
+                if window.width >= 320 { compactModeButton(line: line, wide: wide) }
                 pageDots(compact: true)
             }
             .padding(.horizontal, 10)
@@ -135,7 +140,8 @@ struct ContentView: View {
         } else if wide {
             HStack(spacing: 8) {
                 settingsButton
-                CompactStripView(orientation: orientation, singleRow: true)
+                strip
+                if window.width >= 280 { compactModeButton(line: line, wide: wide) }
                 editButton
             }
             .padding(.horizontal, 10)
@@ -143,12 +149,36 @@ struct ContentView: View {
             .padding(.bottom, bottom)
         } else {
             VStack(spacing: 0) {
-                topBar
-                CompactStripView(orientation: orientation)
+                HStack(spacing: 8) {
+                    settingsButton
+                    Spacer(minLength: 0)
+                    if window.width >= 190 { compactModeButton(line: line, wide: wide) }
+                    editButton
+                }
+                .padding(.horizontal, 16)
+                .frame(height: Self.topBarHeight)
+                strip
                     .padding(.bottom, bottom)
             }
         }
     }
+
+    /// 小さなウィンドウの並べ方を切り替える（一列 ⇄ グリッド）。記号は、押すと変わる先の並べ方
+    private func compactModeButton(line: Bool, wide: Bool) -> some View {
+        Button {
+            withAnimation(GlassRules.Motion.fluid(reduceMotion: reduceMotion)) {
+                compactMode = (line ? CompactMode.grid : .line).rawValue
+            }
+        } label: {
+            Image(systemName: line ? "square.grid.2x2" : wide ? "rectangle.split.3x1" : "rectangle.grid.1x2")
+                .font(.title3).frame(width: 44, height: 44)
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .styledCircleGlass(interactive: true)
+        .accessibilityLabel(line ? "グリッドで表示" : "一列で表示")
+        .accessibilityIdentifier("geode-compact-mode")
+    }
+
     @Environment(\.scenePhase) private var scenePhase
 
     private var isGlow: Bool { uiStyle == UIStyle.glow.rawValue }
@@ -334,7 +364,7 @@ struct ContentView: View {
                 FixedCanvas(content: fixedLayer(edge: edge, showGrid: !compact))
                     .ignoresSafeArea()
                 if compact {
-                    compactContent(wide: wide, low: low)
+                    compactContent(window: window, wide: wide, low: low)
                 } else {
                     topBar
                         // グループを開いている間は、暗い背景の上に出ないよう隠す
