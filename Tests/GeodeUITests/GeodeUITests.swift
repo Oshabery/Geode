@@ -260,8 +260,7 @@ final class GeodeUITests: XCTestCase {
             ("700x500", "6x5", .landscapeLeft), ("420x560", "4x6", .landscapeLeft),
         ]
         for (size, grid, orientation) in cases {
-            let app = launch(["-GeodeSampleBoard", "-GeodeSamplePages", "-GeodeWindow", size, "-GeodeGrid", grid,
-                              "-trayOpen", "NO"])
+            let app = launch(["-GeodeSampleBoard", "-GeodeSamplePages", "-GeodeWindow", size, "-GeodeGrid", grid])
             try padOnly(app)
             if orientation != .portrait {
                 XCUIDevice.shared.orientation = orientation
@@ -271,13 +270,18 @@ final class GeodeUITests: XCTestCase {
             capture(app, "\(name)-normal")
             app.buttons["編集"].tap()
             XCTAssertTrue(app.buttons["編集を完了"].waitForExistence(timeout: 5))
+            // トレイの開閉は覚えているので、閉じた状態から始める
+            let tray = app.buttons["geode-tray-toggle"]
+            XCTAssertTrue(tray.waitForExistence(timeout: 5))
+            if tray.label.contains("閉じる") { tray.tap() }
             sleep(1)
             capture(app, "\(name)-edit")
             problems += overlaps(app).map { "\(name): \($0)" }
             // トレイを開いたところも撮る
-            app.buttons["geode-tray-toggle"].tap()
+            tray.tap()
             sleep(1)
             capture(app, "\(name)-tray")
+            tray.tap()
             app.terminate()
         }
         problems.forEach { print("GEODE-OVERLAP \($0)") }
