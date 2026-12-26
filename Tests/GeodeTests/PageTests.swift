@@ -176,28 +176,51 @@ final class PageSwipeTests: XCTestCase {
 }
 
 final class CompactStripTests: XCTestCase {
-    /// 一列・横長: どの高さでも 1 行が高さに収まる（ユーザーの指定）
-    func testRowFitsTheHeight() {
-        for height in stride(from: CGFloat(40), through: 400, by: 20) {
-            let row = CompactStrip.row(height: height, showLabels: true)
-            XCTAssertLessThanOrEqual(row.rowHeight, height, "高さ \(height) に収まる")
-            XCTAssertLessThanOrEqual(row.icon, CompactStrip.singleRowIconMax)
-        }
-        // 低いときは名前を消してアイコンを大きく保ち、余裕があれば名前も出す
-        XCTAssertFalse(CompactStrip.row(height: 60, showLabels: true).labels)
-        XCTAssertGreaterThanOrEqual(CompactStrip.row(height: 60, showLabels: true).icon, 44)
-        XCTAssertTrue(CompactStrip.row(height: 120, showLabels: true).labels)
-        XCTAssertFalse(CompactStrip.row(height: 120, showLabels: false).labels)
+    private func slide(_ width: CGFloat, _ height: CGFloat, count: Int, maxLines: Int = 8, labels: Bool = true)
+        -> CompactStrip.Layout {
+        CompactStrip.slide(size: CGSize(width: width, height: height), wide: width > height, count: count,
+                           maxLines: maxLines, showLabels: labels)
     }
 
-    /// 一列・縦長: 1 列が幅に収まる
-    func testColumnFitsTheWidth() {
-        for width in stride(from: CGFloat(80), through: 400, by: 20) {
-            let column = CompactStrip.column(width: width, showLabels: true)
-            XCTAssertEqual(column.columns, 1)
-            XCTAssertLessThanOrEqual(column.icon, width)
-            XCTAssertLessThanOrEqual(column.icon, CompactStrip.singleRowIconMax)
+    /// スライド・横長: アプリが増えるたびに列が 1 → 2 → 3…と増え、減ることはない。どの数でも高さに収まる（ユーザーの指定）
+    func testSlideAddsLinesAsAppsAreAdded() {
+        var seen: [Int] = []
+        for count in 1...120 {
+            let layout = slide(500, 230, count: count)
+            XCTAssertGreaterThanOrEqual(layout.lines, seen.last ?? 1)
+            if layout.lines != seen.last { seen.append(layout.lines) }
+            XCTAssertLessThanOrEqual(CGFloat(layout.lines) * layout.rowHeight + CGFloat(layout.lines - 1) * layout.gap, 230)
+            XCTAssertGreaterThanOrEqual(layout.columns * layout.lines, count, "\(count) 個すべてに場所がある")
         }
+        XCTAssertEqual(seen, [1, 2, 3, 4, 5])
+    }
+
+    /// スライド・縦長: 横に列が増え、幅に収まる
+    func testSlideAddsColumnsInTallWindows() {
+        var last = 1
+        for count in 1...80 {
+            let layout = slide(260, 500, count: count)
+            XCTAssertEqual(layout.columns, layout.lines)
+            XCTAssertGreaterThanOrEqual(layout.lines, last)
+            XCTAssertLessThanOrEqual(CGFloat(layout.columns) * (layout.icon + CompactStrip.spacing), 260)
+            last = layout.lines
+        }
+        XCTAssertGreaterThanOrEqual(last, 4)
+    }
+
+    /// 列の上限を守り、低いウィンドウでは 1 列のまま横へ続く。低いときは名前を消してアイコンを大きく保つ
+    func testSlideLimits() {
+        XCTAssertEqual(slide(500, 230, count: 100, maxLines: 1).lines, 1)
+        XCTAssertEqual(slide(500, 230, count: 100, maxLines: 3).lines, 3)
+        XCTAssertGreaterThanOrEqual(slide(500, 230, count: 100, maxLines: 1).columns, 100)
+
+        let low = slide(400, 60, count: 30)
+        XCTAssertEqual(low.lines, 1)
+        XCTAssertEqual(low.columns, 30)
+        XCTAssertFalse(low.labels)
+        XCTAssertGreaterThanOrEqual(low.icon, 44)
+        XCTAssertTrue(slide(400, 120, count: 3).labels)
+        XCTAssertFalse(slide(400, 120, count: 3, labels: false).labels)
     }
 
     /// グリッド: 列の数が幅で変わり、幅に収まる。低いウィンドウでも 1 行は全部見える
@@ -218,7 +241,7 @@ final class CompactStripTests: XCTestCase {
         XCTAssertTrue(CompactStrip.snapsRows(low, height: 60))
     }
 
-    /// 並べ方: 自動は横長なら一列、縦長ならグリッド。選んだものはウィンドウの形に関わらずそのまま
+    /// 並べ方: 自動は横長ならスライド、縦長ならグリッド。選んだものはウィンドウの形に関わらずそのまま
     func testCompactModeChoice() {
         XCTAssertTrue(CompactMode.usesLine("auto", wide: true))
         XCTAssertFalse(CompactMode.usesLine("auto", wide: false))

@@ -3,8 +3,9 @@ import SwiftUI
 /// iPad の小さなウィンドウ用の「スライドで選ぶ」表示（ユーザーの指定: ウィンドウを小さくすると、
 /// 行と列がウィンドウの大きさに合わせて変わり、横にスライドしてアプリを選べる）。
 /// グリッドのマスが小さくなりすぎるとき（`CompactStrip.threshold` 未満）に、普段のグリッドの代わりに出す。
-/// 並びは今のページのマスの番号順（左上から右へ、上から下へ）。並べ方（`CompactMode`）は「一列」と「グリッド」から選べる
-/// （ユーザーの指定）。一列は、横長のウィンドウでは横 1 行（横にスクロール）、縦長では縦 1 列（縦にスクロール）。
+/// 並びは今のページのマスの番号順（左上から右へ、上から下へ）。並べ方（`CompactMode`）は「スライド」と「グリッド」から選べる
+/// （ユーザーの指定）。スライドは 1 列から始まり、アプリが増えて入りきらなくなるたびに 2 列、3 列…と増える（ユーザーの指定）。
+/// 横長のウィンドウでは列（横の並び）を下へ足して横にスクロール、縦長では右へ足して縦にスクロールする。
 /// グリッドは、幅に入るだけ列を並べて縦にスクロールする。グループを押すと、その中身に入れ替わる（先頭の「‹」で戻る）
 enum CompactStrip {
     /// 設定「小さなウィンドウではスライドで選ぶ」（iPad。既定オン）
@@ -27,11 +28,22 @@ enum CompactStrip {
     /// 横長のウィンドウの高さがこれより低いときは、上下の余白も使い、設定・アイコン・ページの点を横 1 列に置く（pt）
     static let lowHeight: CGFloat = 160
 
-    /// 並びの寸法。columns は縦にスクロールするときの列の数（横 1 行のときは 1）
+    /// スライドで列を増やすとき、アイコンをこれより小さくはしない（pt。これ以上増やせなければスクロールで選ぶ）
+    static let growIconMin: CGFloat = 36
+    /// 横長で 2 列以上のときの、上下の間隔（pt。低いウィンドウでも列を増やせるように詰める）
+    static let tightGap: CGFloat = 6
+    /// 設定「列の上限」（1 なら必ず 1 列）
+    static let maxLinesKey = "compactMaxLines"
+    static let maxLinesRange = 1...8
+
+    /// 並びの寸法。columns は横に並ぶ数、lines はスライドの列の数
     struct Layout: Equatable {
         var columns = 1
+        var lines = 1
         var icon: CGFloat
         var labels: Bool
+        /// 上下の間隔
+        var gap: CGFloat = CompactStrip.spacing
         /// アイコンと名前を合わせた高さ
         var rowHeight: CGFloat { icon + (labels ? CompactStrip.labelHeight + CompactStrip.labelGap : 0) }
     }
@@ -44,14 +56,36 @@ enum CompactStrip {
         return Layout(icon: min(limit, max(iconMin, usable - used)), labels: labels)
     }
 
-    /// 横 1 行（一列・横長のウィンドウ）: 高さでアイコンの大きさが決まる
-    static func row(height: CGFloat, showLabels: Bool) -> Layout {
-        fit(height: height, limit: singleRowIconMax, showLabels: showLabels)
+    /// スライド: count 個がスクロールせずに入る、一番少ない列の数にする。
+    /// 上限（maxLines・growIconMin）まで増やしても入らないときは、上限の列の数でスクロールする
+    static func slide(size: CGSize, wide: Bool, count: Int, maxLines: Int, showLabels: Bool) -> Layout {
+        var best = slideLayout(size: size, wide: wide, lines: 1, showLabels: showLabels)
+        for lines in 1...max(1, maxLines) {
+            let next = slideLayout(size: size, wide: wide, lines: lines, showLabels: showLabels)
+            if lines > 1 && next.icon < growIconMin { break }
+            best = next
+            let visible = wide ? next.columns
+                : max(1, Int((size.height - spacing) / (next.rowHeight + next.gap)))
+            if visible * lines >= count { return best }
+        }
+        // 横長では、入りきらない分だけ横へ長くする
+        if wide { best.columns = max(best.columns, (count + best.lines - 1) / best.lines) }
+        return best
     }
 
-    /// 縦 1 列（一列・縦長のウィンドウ）: 幅でアイコンの大きさが決まる
-    static func column(width: CGFloat, showLabels: Bool) -> Layout {
-        Layout(icon: min(singleRowIconMax, max(iconMin, width - 2 * spacing)), labels: showLabels)
+    /// スライドで、列の数を決めたときの寸法。横長では高さ、縦長では幅を列で分ける
+    private static func slideLayout(size: CGSize, wide: Bool, lines: Int, showLabels: Bool) -> Layout {
+        guard wide else {
+            let icon = (size.width - spacing) / CGFloat(lines) - spacing
+            return Layout(columns: lines, lines: lines, icon: min(singleRowIconMax, max(iconMin, icon)),
+                          labels: showLabels && icon >= labelIconMin)
+        }
+        let height = (size.height - 2 * singleRowMargin - CGFloat(lines - 1) * tightGap) / CGFloat(lines)
+        var layout = fit(height: height + 2 * singleRowMargin, limit: singleRowIconMax, showLabels: showLabels)
+        layout.lines = lines
+        layout.gap = tightGap
+        layout.columns = max(1, Int((size.width - spacing) / (layout.icon + spacing)))
+        return layout
     }
 
     /// グリッド: 幅に入るだけ列を並べる（1 列以上）。とても低いウィンドウでも 1 行は全部見える大きさにする
@@ -72,7 +106,7 @@ enum CompactStrip {
     }
 }
 
-/// 小さなウィンドウの並べ方（ユーザーの指定: 一列とグリッドを選べるように）
+/// 小さなウィンドウの並べ方（ユーザーの指定: 2 つから選べるように）。line は「スライド」（1 列から、アプリの数に合わせて増える）
 enum CompactMode: String, CaseIterable, Identifiable {
     case auto, line, grid
 
@@ -82,12 +116,12 @@ enum CompactMode: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .auto: "自動"
-        case .line: "一列"
+        case .line: "スライド"
         case .grid: "グリッド"
         }
     }
 
-    /// 一列にするか。自動は、横長のウィンドウなら一列、縦長ならグリッド
+    /// スライドにするか。自動は、横長のウィンドウならスライド、縦長ならグリッド
     static func usesLine(_ setting: String, wide: Bool) -> Bool {
         switch CompactMode(rawValue: setting) ?? .auto {
         case .auto: wide
@@ -108,12 +142,13 @@ private struct RowSnap: ScrollTargetBehavior {
 
 struct CompactStripView: View {
     let orientation: BoardOrientation
-    /// 一列に並べる（false ならグリッド）
+    /// スライド（false ならグリッド）
     let line: Bool
-    /// 横長のウィンドウか（一列のとき、横 1 行か縦 1 列か）
+    /// 横長のウィンドウか（スライドのとき、横にスクロールするか縦か）
     let wide: Bool
     @EnvironmentObject private var store: BoardStore
     @AppStorage("showLabels") private var showLabels = true
+    @AppStorage(CompactStrip.maxLinesKey) private var maxLines = CompactStrip.maxLinesRange.upperBound
     @AppStorage("uiStyle") private var uiStyle = UIStyle.standard.rawValue
     @AppStorage("labelWeight") private var labelWeight = Theme.defaultWeight
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -157,7 +192,7 @@ struct CompactStripView: View {
         .onChange(of: orientation) { _, _ in openGroupID = nil }
     }
 
-    /// 横にスクロールするか（一列・横長のとき）。ほかは縦
+    /// 横にスクロールするか（スライド・横長のとき）。ほかは縦
     private var horizontal: Bool { line && wide }
 
     /// 新しいページの入り方（スクロールの向きに合わせる）。並べ方の切り替え・減らす設定ではフェードだけ
@@ -181,11 +216,12 @@ struct CompactStripView: View {
 
     /// 今のページのアプリの並び
     private func strip(size: CGSize) -> some View {
-        let layout = !line ? CompactStrip.grid(size: size, showLabels: showLabels)
-            : wide ? CompactStrip.row(height: size.height, showLabels: showLabels)
-            : CompactStrip.column(width: size.width, showLabels: showLabels)
         let page = store.currentPage
         let items = CompactStrip.ordered(pageSlots)
+        // グループの中身を出しているときは、先頭の「‹」も数える
+        let count = openGroup.map { $0.children.count + 1 } ?? items.count
+        let layout = line ? CompactStrip.slide(size: size, wide: wide, count: count, maxLines: maxLines, showLabels: showLabels)
+            : CompactStrip.grid(size: size, showLabels: showLabels)
         let horizontal = self.horizontal
         let snaps = !horizontal && CompactStrip.snapsRows(layout, height: size.height)
         // 1 行ずつ止めるときは、その行がウィンドウの上下の中央に来る余白にする
@@ -194,15 +230,18 @@ struct CompactStripView: View {
             ScrollView(horizontal ? .horizontal : .vertical, showsIndicators: false) {
                 Group {
                     if horizontal {
-                        LazyHGrid(rows: [GridItem(.fixed(layout.rowHeight))], spacing: CompactStrip.spacing) {
+                        // 左から右へ並べ、入りきらなくなったら下に列を足す（それでも入らない分は横へ続く）
+                        LazyVGrid(columns: Array(repeating: GridItem(.fixed(layout.icon + CompactStrip.spacing), spacing: 0),
+                                                 count: layout.columns),
+                                  spacing: layout.gap) {
                             tiles(items, layout: layout)
                         }
-                        .padding(.horizontal, CompactStrip.spacing)
+                        .padding(.horizontal, CompactStrip.spacing / 2)
                         .frame(minHeight: size.height)
                     } else {
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 0),
                                                  count: layout.columns),
-                                  spacing: CompactStrip.spacing) {
+                                  spacing: layout.gap) {
                             tiles(items, layout: layout)
                         }
                         .padding(.horizontal, CompactStrip.spacing / 2)
@@ -218,7 +257,7 @@ struct CompactStripView: View {
                 .animation(GlassRules.Motion.fluid(reduceMotion: reduceMotion), value: openGroupID)
                 .id(Self.contentID)
             }
-            .scrollTargetBehavior(RowSnap(pitch: snaps ? layout.rowHeight + CompactStrip.spacing : nil))
+            .scrollTargetBehavior(RowSnap(pitch: snaps ? layout.rowHeight + layout.gap : nil))
             .accessibilityIdentifier("geode-compact-strip")
             .onAppear {
                 // 並び全体（外側の余白も含む）の終わりに合わせる

@@ -121,7 +121,7 @@ struct ContentView: View {
     /// iPad の小さなウィンドウ: 横に長ければボタンを左右に、縦に長ければ上に置き、残りでスライドで選ぶ。
     /// low（横長でとても低い）では、上下の余白も使って設定・アイコン・ページの点を横 1 列に置く。
     /// この高さではグリッドを編集できないので、編集ボタンは出さない（ウィンドウを高くすると出る）。
-    /// 一列 / グリッドの切り替えボタンは、アプリを並べる幅が残るときだけ出す（狭いときは設定で選ぶ）
+    /// スライド / グリッドの切り替えボタンは、アプリを並べる幅が残るときだけ出す（狭いときは設定で選ぶ）
     @ViewBuilder
     private func compactContent(window: CGSize, wide: Bool, low: Bool) -> some View {
         let bottom: CGFloat = store.board.pageCount > 1 ? 24 : 6
@@ -163,7 +163,7 @@ struct ContentView: View {
         }
     }
 
-    /// 小さなウィンドウの並べ方を切り替える（一列 ⇄ グリッド）。記号は、押すと変わる先の並べ方
+    /// 小さなウィンドウの並べ方を切り替える（スライド ⇄ グリッド）。記号は、押すと変わる先の並べ方
     private func compactModeButton(line: Bool, wide: Bool) -> some View {
         Button {
             withAnimation(GlassRules.Motion.fluid(reduceMotion: reduceMotion)) {
@@ -175,7 +175,7 @@ struct ContentView: View {
                 .contentTransition(.symbolEffect(.replace))
         }
         .styledCircleGlass(interactive: true)
-        .accessibilityLabel(line ? "グリッドで表示" : "一列で表示")
+        .accessibilityLabel(line ? "グリッドで表示" : "スライドで表示")
         .accessibilityIdentifier("geode-compact-mode")
     }
 

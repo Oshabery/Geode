@@ -27,6 +27,7 @@ struct SettingsView: View {
     @State private var confirmRevert = false
     @AppStorage(CompactStrip.settingKey) private var compactStrip = true
     @AppStorage(CompactMode.settingKey) private var compactMode = CompactMode.auto.rawValue
+    @AppStorage(CompactStrip.maxLinesKey) private var compactMaxLines = CompactStrip.maxLinesRange.upperBound
 
     private var isGlow: Bool { uiStyle == UIStyle.glow.rawValue }
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
@@ -176,13 +177,16 @@ struct SettingsView: View {
                     Picker("小さなウィンドウの並べ方", selection: $compactMode) {
                         ForEach(CompactMode.allCases) { Text($0.title).tag($0.rawValue) }
                     }
+                    if compactMode != CompactMode.grid.rawValue {
+                        Stepper("スライドの列の上限: \(compactMaxLines)", value: $compactMaxLines, in: CompactStrip.maxLinesRange)
+                    }
                 }
             }
         } header: {
             Text("操作")
         } footer: {
             Text("オンにすると一番下の行がすぐ反応します。代わりに、Geode を表示している間は下端を 2 回スワイプしてホームへ戻ります。"
-                 + (isPad ? "\nウィンドウを小さくしてアイコンが小さくなりすぎるときは、アプリをウィンドウに合わせて並べ直し、スライドして選べるようにします。「一列」は横長なら横 1 行、縦長なら縦 1 列、「グリッド」は幅に合わせて並べます。「自動」は横長なら一列、縦長ならグリッドです。" : ""))
+                 + (isPad ? "\nウィンドウを小さくしてアイコンが小さくなりすぎるときは、アプリをウィンドウに合わせて並べ直し、スライドして選べるようにします。「スライド」は 1 列から始まり、アプリが増えて入りきらなくなるたびに 2 列、3 列と増えます。「グリッド」は幅に合わせて並べます。「自動」は横長ならスライド、縦長ならグリッドです。" : ""))
         }
     }
 
