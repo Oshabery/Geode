@@ -270,6 +270,45 @@ struct Board: Codable, Equatable {
         return found
     }
 
+    /// 開く URL が `old` とまったく同じアイテムを `new` に変える（縦・横・全ページ・グループの中・ドックのすべて）。変えたら true
+    @discardableResult
+    mutating func replaceURL(_ old: String, with new: String) -> Bool {
+        var changed = Self.replaceURL(old, with: new, in: &slots)
+        if var landscape = landscapeSlots {
+            if Self.replaceURL(old, with: new, in: &landscape) { changed = true }
+            landscapeSlots = landscape
+        }
+        if var docked = dock {
+            if Self.replaceURL(old, with: new, in: &docked) { changed = true }
+            dock = docked
+        }
+        if var pages = extraPages {
+            for i in pages.indices {
+                if Self.replaceURL(old, with: new, in: &pages[i].slots) { changed = true }
+                if var landscape = pages[i].landscapeSlots {
+                    if Self.replaceURL(old, with: new, in: &landscape) { changed = true }
+                    pages[i].landscapeSlots = landscape
+                }
+            }
+            extraPages = pages
+        }
+        return changed
+    }
+
+    private static func replaceURL(_ old: String, with new: String, in slots: inout [Int: LaunchItem]) -> Bool {
+        var changed = false
+        for key in Array(slots.keys) {
+            guard var item = slots[key] else { continue }
+            if item.urlString == old {
+                item.urlString = new
+                changed = true
+            }
+            if !item.children.isEmpty, replaceURL(old, with: new, in: &item.children) { changed = true }
+            slots[key] = item
+        }
+        return changed
+    }
+
     func find(_ id: UUID) -> LaunchItem? {
         for item in topLevelItems {
             if item.id == id { return item }

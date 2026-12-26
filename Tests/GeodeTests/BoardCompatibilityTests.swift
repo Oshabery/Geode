@@ -64,6 +64,46 @@ final class BoardCompatibilityTests: XCTestCase {
         XCTAssertEqual(decoded.dock?[1]?.name, "Safari")
     }
 
+    /// 置いてあるアークナイツの古い URL は、どこにあっても一度だけ日本版に直す
+    @MainActor
+    func testFixesSavedArknightsSchemeOnce() throws {
+        let suite = "GeodeTests.fixSavedSchemes"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        // 空の盤面では済みにしない
+        var empty = Board()
+        XCTAssertFalse(BoardStore.fixSavedSchemes(&empty, defaults: defaults))
+
+        let old = LaunchItem(kind: .action, name: "アークナイツ", urlString: "arknights://", iconFile: "a.png")
+        let other = LaunchItem(kind: .action, name: "LINE", urlString: "line://")
+        var group = LaunchItem(kind: .group, name: "ゲーム")
+        group.children[2] = old
+        var board = Board()
+        board.slots = [0: old, 1: other, 3: group]
+        board.landscapeSlots = [5: old]
+        board.dock = [0: old]
+        board.extraPages = [BoardPage(slots: [4: old], landscapeSlots: [6: group])]
+
+        XCTAssertTrue(BoardStore.fixSavedSchemes(&board, defaults: defaults))
+        let new = "arknightsjp://"
+        XCTAssertEqual(board.slots[0]?.urlString, new)
+        XCTAssertEqual(board.slots[0]?.id, old.id)
+        XCTAssertEqual(board.slots[0]?.iconFile, "a.png")
+        XCTAssertEqual(board.slots[1], other)
+        XCTAssertEqual(board.slots[3]?.children[2]?.urlString, new)
+        XCTAssertEqual(board.landscapeSlots?[5]?.urlString, new)
+        XCTAssertEqual(board.dock?[0]?.urlString, new)
+        XCTAssertEqual(board.extraPages?[0].slots[4]?.urlString, new)
+        XCTAssertEqual(board.extraPages?[0].landscapeSlots?[6]?.children[2]?.urlString, new)
+
+        // 2 回目は、利用者が自分で入れ直した URL を変えない
+        board.slots[0]?.urlString = "arknights://"
+        XCTAssertFalse(BoardStore.fixSavedSchemes(&board, defaults: defaults))
+        XCTAssertEqual(board.slots[0]?.urlString, "arknights://")
+    }
+
     /// 通知バッジは、グリッド・グループの中・ドックのどこにあっても外せる
     func testClearBadgeFindsItemsEverywhere() {
         var top = LaunchItem(kind: .action, name: "top")

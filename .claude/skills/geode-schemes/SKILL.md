@@ -20,6 +20,7 @@ description: アプリの URL スキームを調べて Geode の辞書に足し�
 3. **スキームを調べる**。下の「証拠の強さ」の上から順に当たる。名前から当てずっぽうで作らない
 4. **辞書に足す**。`App/AppCatalog.swift` の `AppCatalog.all` に 1 行。推定値のものは「推定値」のコメントの下に置く
 5. **25 件に収める**。自動検出したいものだけ `project.yml` の `LSApplicationQueriesSchemes` に入れる。いっぱいなら、下の「外す順」で 1 件外す。外したアプリも辞書には残す
+   - 辞書のスキームを直しても、置いてあるアイコンの URL は古いまま残る（`LaunchItem.urlString` に保存しているため）。直すときは `BoardStore.fixSavedSchemes` に足す（項目ごとに別のキーで一度だけ）
 6. **点検する**。`schemes.py check` が「○ 問題なし」になるまで直す
 7. **記録する**。[ledger.md](ledger.md) に、スキーム・証拠・日付を書く
 8. **確かめてもらう**。コミットと push は CLAUDE.md の決まりどおり。ユーザーには、証拠の強さ、宣言から外したアプリ、実機で試すことを伝える

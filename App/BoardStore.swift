@@ -48,7 +48,10 @@ final class BoardStore: ObservableObject {
     private static let toggleStatesKey = "toggleStates"
 
     init() {
-        let loaded = SharedStorage.loadBoard()
+        var loaded = SharedStorage.loadBoard()
+        if !SharedStorage.isUITesting, Self.fixSavedSchemes(&loaded, defaults: .standard) {
+            SharedStorage.save(loaded) // init の中では didSet が動かないので、ここで保存する
+        }
         board = loaded
         // UI テストは毎回 1 ページ目から始める
         let savedPage = SharedStorage.isUITesting ? 0 : UserDefaults.standard.integer(forKey: Self.currentPageKey)
@@ -65,6 +68,17 @@ final class BoardStore: ObservableObject {
             }
         }
         refreshDirectStates()
+    }
+
+    /// 辞書のスキームを直す前に置いたアイコンの URL を、一度だけ直す。変えたら true。
+    /// アークナイツ: arknights:// → 日本版の arknightsjp://（ユーザーの指定）。
+    /// 一度だけなのは、利用者があとから自分で URL を変えたときに書き戻さないため
+    static func fixSavedSchemes(_ board: inout Board, defaults: UserDefaults) -> Bool {
+        let key = "fixedArknightsJPScheme"
+        // 盤面が空のとき（まだ何も置いていない・読めなかった）は、済みにしない
+        guard !defaults.bool(forKey: key), !board.topLevelItems.isEmpty else { return false }
+        defaults.set(true, forKey: key)
+        return board.replaceURL("arknights://", with: "arknightsjp://")
     }
 
     // MARK: スイッチ
