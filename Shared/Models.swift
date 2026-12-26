@@ -503,6 +503,16 @@ enum SharedStorage {
         if ProcessInfo.processInfo.arguments.contains("-GeodeSamplePages") {
             board.extraPages = [BoardPage(slots: [4: item("Page2", "2.circle.fill")])]
         }
+        // 1 ページ目をマスの多いグリッドにして、アイコンで半分ほど埋める（-GeodeGrid 列x行。小さなウィンドウの確認用）
+        let arguments = ProcessInfo.processInfo.arguments
+        if let i = arguments.firstIndex(of: "-GeodeGrid"), i + 1 < arguments.count {
+            let parts = arguments[i + 1].split(separator: "x").compactMap { Int($0) }
+            if parts.count == 2 {
+                board.layout = GridLayout(columns: parts[0], rows: parts[1])
+                for slot in stride(from: 20, to: board.layout.capacity, by: 2) { board.slots[slot] = item("App\(slot)", "app.fill") }
+                board.landscapeSlots = nil
+            }
+        }
         return board
     }
 

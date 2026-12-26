@@ -253,24 +253,31 @@ final class GeodeUITests: XCTestCase {
     func testPadSmallWindowEditing() throws {
         XCUIDevice.shared.orientation = .portrait
         var problems: [String] = []
-        let cases: [(String, UIDeviceOrientation)] = [
-            ("700x560", .portrait), ("480x640", .portrait), ("375x480", .portrait),
-            ("620x340", .portrait), ("320x320", .portrait), ("700x500", .landscapeLeft), ("420x560", .landscapeLeft),
+        let cases: [(String, String, UIDeviceOrientation)] = [
+            ("700x560", "3x6", .portrait), ("480x640", "3x6", .portrait), ("375x480", "4x5", .portrait),
+            ("620x340", "6x4", .portrait), ("320x320", "3x4", .portrait),
+            ("480x640", "6x8", .portrait), ("700x560", "6x8", .portrait),
+            ("700x500", "6x5", .landscapeLeft), ("420x560", "4x6", .landscapeLeft),
         ]
-        for (size, orientation) in cases {
-            let app = launch(["-GeodeSampleBoard", "-GeodeSamplePages", "-GeodeWindow", size, "-trayOpen", "NO"])
+        for (size, grid, orientation) in cases {
+            let app = launch(["-GeodeSampleBoard", "-GeodeSamplePages", "-GeodeWindow", size, "-GeodeGrid", grid,
+                              "-trayOpen", "NO"])
             try padOnly(app)
             if orientation != .portrait {
                 XCUIDevice.shared.orientation = orientation
                 waitForLandscapeWindow(app)
             }
-            let name = "window-\(size)\(orientation == .portrait ? "" : "-landscape")"
+            let name = "window-\(size)-grid-\(grid)\(orientation == .portrait ? "" : "-landscape")"
             capture(app, "\(name)-normal")
             app.buttons["編集"].tap()
             XCTAssertTrue(app.buttons["編集を完了"].waitForExistence(timeout: 5))
             sleep(1)
             capture(app, "\(name)-edit")
             problems += overlaps(app).map { "\(name): \($0)" }
+            // トレイを開いたところも撮る
+            app.buttons["geode-tray-toggle"].tap()
+            sleep(1)
+            capture(app, "\(name)-tray")
             app.terminate()
         }
         problems.forEach { print("GEODE-OVERLAP \($0)") }

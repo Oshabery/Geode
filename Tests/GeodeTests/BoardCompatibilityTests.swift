@@ -104,6 +104,27 @@ final class BoardCompatibilityTests: XCTestCase {
         XCTAssertEqual(board.slots[0]?.urlString, "arknights://")
     }
 
+    /// エンドフィールドも一度だけ日本版に直す。アークナイツを前の版で直し終えていても、別に直す
+    @MainActor
+    func testFixesSavedEndfieldSchemeAfterArknights() throws {
+        let suite = "GeodeTests.fixSavedEndfield"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: "fixedArknightsJPScheme")
+
+        var board = Board()
+        board.slots = [0: LaunchItem(kind: .action, name: "エンドフィールド", urlString: "endfield://"),
+                       1: LaunchItem(kind: .action, name: "アークナイツ", urlString: "arknights://")]
+        XCTAssertTrue(BoardStore.fixSavedSchemes(&board, defaults: defaults))
+        XCTAssertEqual(board.slots[0]?.urlString, "endfieldjp://")
+        XCTAssertEqual(board.slots[1]?.urlString, "arknights://", "直し終えたものは変えない")
+
+        board.slots[0]?.urlString = "endfield://"
+        XCTAssertFalse(BoardStore.fixSavedSchemes(&board, defaults: defaults))
+        XCTAssertEqual(board.slots[0]?.urlString, "endfield://")
+    }
+
     /// 通知バッジは、グリッド・グループの中・ドックのどこにあっても外せる
     func testClearBadgeFindsItemsEverywhere() {
         var top = LaunchItem(kind: .action, name: "top")
