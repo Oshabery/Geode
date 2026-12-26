@@ -87,5 +87,6 @@ python3 tools/import_installed_apps.py && ./sync.sh
 
 ## アプリ・スキームを増やす
 
-`App/AppCatalog.swift` に 1 行追加し、同じスキームを `project.yml` の
-`LSApplicationQueriesSchemes` に追加します（iOS の制限で最大 50 件）。
+`App/AppCatalog.swift` に 1 行追加します。端末にあるかを自動で見つけたいアプリは、同じスキームを
+`project.yml` の `LSApplicationQueriesSchemes` にも追加します（iOS 27 の SDK から最大 25 件）。
+書いていないアプリも、選んで置けば開けます。

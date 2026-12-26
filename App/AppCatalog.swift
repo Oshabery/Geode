@@ -3,7 +3,9 @@ import UIKit
 /// 既知アプリの URL スキーム辞書。
 /// iOS には「インストール済みアプリ一覧」を取得する公開 API が無いため、
 /// この辞書 + canOpenURL で「入っているか」を判定する。
-/// サードパーティのスキームを追加したら project.yml の LSApplicationQueriesSchemes にも追加すること(最大50)。
+/// 自動で見つけたいサードパーティのスキームは project.yml の LSApplicationQueriesSchemes にも書く
+/// （iOS 27 の SDK から最大 25 件。書いていないアプリも、選んで置けば開ける）。
+/// 調べ方と入れ替え方は .claude/skills/geode-schemes
 struct CatalogApp: Identifiable, Hashable, Codable {
     var name: String
     var scheme: String               // 空 = スキーム未登録（実機一覧から取り込んだだけのアプリ）
@@ -66,8 +68,9 @@ enum AppCatalog {
         // ↓ 2 件のスキームは推定値（未検証）。開けない場合は URL 欄で修正する
         .init(name: "Leica FOTOS", scheme: "leicafotos://", iconSearch: "Leica FOTOS", symbol: "camera.circle"),
         .init(name: "VOX Player", scheme: "vox://", bundleId: "com.coppertino.VoxMobile", iconSearch: "VOX Music Player", symbol: "speaker.wave.2.circle"),
-        // ↓ ゲーム 3 件のスキームも推定値（未検証）
-        .init(name: "アークナイツ", scheme: "arknights://", iconSearch: "アークナイツ", symbol: "gamecontroller"),
+        // 日本版。第三者の記録にあるスキーム（実機では未確認）
+        .init(name: "アークナイツ", scheme: "arknightsjp://", bundleId: "com.YoStarJP.Arknights", iconSearch: "アークナイツ", symbol: "gamecontroller"),
+        // ↓ ゲーム 2 件のスキームも推定値（未検証）
         .init(name: "エンドフィールド", scheme: "endfield://", iconSearch: "アークナイツ：エンドフィールド", symbol: "gamecontroller"),
         .init(name: "ポケポケ", scheme: "pokemontcgp://", iconSearch: "Pokémon Trading Card Game Pocket", symbol: "rectangle.portrait.on.rectangle.portrait"),
         .init(name: "Uber", scheme: "uber://", bundleId: "com.ubercab.UberClient", symbol: "car"),

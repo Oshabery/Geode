@@ -1,6 +1,22 @@
 import XCTest
 @testable import Geode
 
+/// アプリの自動検出の宣言（LSApplicationQueriesSchemes）と内蔵の辞書
+final class AppCatalogTests: XCTestCase {
+    func testDeclaredSchemesFitTheLimitAndExistInTheCatalog() throws {
+        let declared = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "LSApplicationQueriesSchemes") as? [String])
+        XCTAssertFalse(declared.isEmpty)
+        XCTAssertLessThanOrEqual(declared.count, 25, "iOS 27 の SDK から最大 25 件")
+        XCTAssertEqual(Set(declared).count, declared.count, "重複なし")
+        let known = Set(AppCatalog.all.filter { !$0.system }.compactMap { URL(string: $0.scheme)?.scheme })
+        for scheme in declared { XCTAssertTrue(known.contains(scheme), "\(scheme) が辞書に無い") }
+    }
+
+    func testCatalogIdsAreUnique() {
+        XCTAssertEqual(Set(AppCatalog.all.map(\.id)).count, AppCatalog.all.count)
+    }
+}
+
 final class HSBColorTests: XCTestCase {
     func testParsesCommaSeparatedCode() {
         let color = HSBColor(rawValue: "210, 80, 95")

@@ -43,7 +43,8 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: geode
             CFBundleURLSchemes: [geode]
-        # canOpenURL で検出できるのはここに宣言したスキームだけ(最大50件)
+        # 自動で見つけられる（canOpenURL）のは、ここに書いたスキームだけ。iOS 27 の SDK から最大 25 件。
+        # 入れ替え方は .claude/skills/geode-schemes（点検: schemes.py check）
         LSApplicationQueriesSchemes:
           - line
           - twitter
@@ -69,22 +70,7 @@ targets:
           - nflx
           - zoomus
           - msteams
-          - whatsapp
-          - tg
-          - lightroom
-          - leicafotos
-          - vox
-          - arknights
-          - endfield
-          - pokemontcgp
-          - uber
-          - twitch
-          - pinterest
-          - things
-          - bear
-          - obsidian
-          - github
-          - applestore
+          - arknightsjp
     entitlements:
       path: Config/App.entitlements
       properties:
