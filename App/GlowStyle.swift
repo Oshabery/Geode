@@ -385,10 +385,76 @@ struct GlowBackground: View {
     }
 }
 
+// MARK: ガラスの厚み
+
+/// アイコンのガラスの厚み。設定で選ぶ（0...10、@AppStorage）。5 が基準、0 で縁の厚みと屈折なし
+enum GlowGlass {
+    static let key = "glowGlass"
+    static let defaultLevel: Double = 5
+
+    /// 厚みが見える縁の帯の幅 (pt)。基準でアイコンの大きさの 7.5%
+    static func bevel(_ size: CGFloat, _ level: Double) -> CGFloat {
+        size * 0.075 * CGFloat(min(max(level, 0), 10) / defaultLevel)
+    }
+
+    /// 縁の帯で絵を拡大する倍率。depth は縁で 1、帯の内側の端で 0。断面は円弧で、縁に近いほど強く曲がる
+    static func magnification(depth: CGFloat, bevel: CGFloat, size: CGFloat) -> CGFloat {
+        guard size > 0 else { return 1 }
+        let d = min(max(depth, 0), 1)
+        return 1 + 2 * (1 - sqrt(1 - d * d)) * bevel * 0.9 / size
+    }
+
+    private static let cache = NSCache<NSString, UIImage>()
+
+    /// 縁の帯だけ絵が内側から引き込まれて見える（屈折した）画像。中央の絵はそのまま。
+    /// 傾けるたびに計算しないよう、アイコンごとに一度だけ描いて取っておく
+    @MainActor
+    static func refracted(_ image: UIImage, file: String, size: CGFloat, level: Double, scale: CGFloat) -> UIImage {
+        let band = Self.bevel(size, level)
+        guard band >= 0.5, image.size.width > 0, image.size.height > 0 else { return image }
+        let key = "\(file)|\(Int((size * scale).rounded()))|\(Int((band * 10).rounded()))" as NSString
+        if let hit = cache.object(forKey: key) { return hit }
+
+        let square = CGRect(x: 0, y: 0, width: size, height: size)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = scale
+        format.opaque = false
+        let renderer = UIGraphicsImageRenderer(size: square.size, format: format)
+
+        // 先に表示の大きさへ縮めておく（元の大きな画像を輪の数だけ描くと、最初の表示が重くなる）。
+        // 正方形でない画像は、これまでと同じく短い辺に合わせて中央を使う
+        let fill = max(size / image.size.width, size / image.size.height)
+        let width = image.size.width * fill, height = image.size.height * fill
+        let base = renderer.image { _ in
+            image.draw(in: CGRect(x: (size - width) / 2, y: (size - height) / 2, width: width, height: height))
+        }
+
+        let steps = 8
+        let result = renderer.image { context in
+            base.draw(in: square)
+            // 内側から縁へ、少しずつ倍率を上げながら輪の形に重ねる
+            for step in stride(from: steps - 1, through: 0, by: -1) {
+                let depth = 1 - (CGFloat(step) + 0.5) / CGFloat(steps)
+                let grow = size * (magnification(depth: depth, bevel: band, size: size) - 1) / 2
+                let inner = iconShape(size).inset(by: band * CGFloat(step + 1) / CGFloat(steps)).path(in: square)
+                context.cgContext.saveGState()
+                context.cgContext.addRect(square)
+                context.cgContext.addPath(inner.cgPath)
+                context.cgContext.clip(using: .evenOdd)
+                base.draw(in: square.insetBy(dx: -grow, dy: -grow))
+                context.cgContext.restoreGState()
+            }
+        }
+        cache.setObject(result, forKey: key)
+        return result
+    }
+}
+
 // MARK: タイル
 
-/// タイルの縁。光が当たる側ほど明るい細い縁と、その手前の角に出る色の屈折。
-/// 屈折の色は下のタイルの色相に合わせ、加算で重ねる（光として足す）。ぼかしは使わない
+/// タイルの縁。ガラスの厚み（内側へなだらかに消える明るい帯）、光の側とその反対側の 2 か所で光る細い輪郭、
+/// 光の手前の角に出る色の屈折。屈折の色は下のタイルの色相に合わせる。ぼかしは使わない。
+/// 「透明度を下げる」では厚みと色の屈折を止め、「コントラストを上げる」では縁に線を足す
 struct GlowEdges<S: InsettableShape>: View {
     let shape: S
     let size: CGFloat
@@ -399,8 +465,11 @@ struct GlowEdges<S: InsettableShape>: View {
     /// 加算だと色が見えなくなるので通常の重ね方にする
     var additive = true
     @AppStorage(GlowPalette.key) private var themeHue = GlowPalette.defaultHue
+    @AppStorage(GlowGlass.key) private var level = GlowGlass.defaultLevel
     @ObservedObject private var motion = GlowMotion.shared
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
 
     /// 下の色を中心にした、隣り合う色のスペクトル
     private func prism(_ light: GlowLight) -> AngularGradient {
@@ -421,45 +490,69 @@ struct GlowEdges<S: InsettableShape>: View {
         ], center: .center, startAngle: end - .degrees(90), endAngle: end)
     }
 
+    /// 光の側と反対側の端が明るく、間が暗いグラデーション（向かい合う 2 か所が光るガラスの縁）
+    private func sheen(_ light: GlowLight, far: Double, middle: Double, lit: Double) -> LinearGradient {
+        LinearGradient(stops: [
+            .init(color: .white.opacity(far), location: 0),
+            .init(color: .white.opacity(middle), location: 0.35),
+            .init(color: .white.opacity(middle), location: 0.62),
+            .init(color: .white.opacity(lit), location: 1),
+        ], startPoint: light.far, endPoint: light.lit)
+    }
+
+    /// ガラスの厚み: 幅の違う帯を重ねて、縁から内側へなだらかに消えるようにする
+    @ViewBuilder
+    private func thickness(_ light: GlowLight) -> some View {
+        let width = GlowGlass.bevel(size, level)
+        if width >= 0.5 && !reduceTransparency {
+            let a = (scheme == .light ? 0.15 : 0.1) * (dim ? 0.5 : 1)
+            let fill = sheen(light, far: a, middle: a * 0.35, lit: a * 1.3)
+            shape.strokeBorder(fill, lineWidth: width)
+            shape.strokeBorder(fill, lineWidth: width * 0.66)
+            shape.strokeBorder(fill, lineWidth: width * 0.33)
+        }
+    }
+
     var body: some View {
         let light = GlowLight(motion.tilt)
-        if scheme == .light {
-            // ライト: 明るい地では加算も白い縁も見えないので、通常の重ね方と少し濃い縁にする
-            ZStack {
-                shape.strokeBorder(prism(light), lineWidth: max(1.5, size * 0.035))
-                    .opacity(dim ? 0.2 : 0.55)
-                shape.strokeBorder(LinearGradient(colors: [Color.black.opacity(0.06), Color.black.opacity(dim ? 0.1 : 0.18)],
-                                                  startPoint: light.far, endPoint: light.lit),
-                                   lineWidth: max(1, size * 0.012))
-                shape.inset(by: max(1, size * 0.012))
-                    .strokeBorder(LinearGradient(colors: [.white.opacity(0.9), .white.opacity(0.2)],
-                                                 startPoint: light.far, endPoint: light.lit),
-                                  lineWidth: max(0.75, size * 0.01))
+        let isLight = scheme == .light
+        ZStack {
+            thickness(light)
+            if !reduceTransparency {
+                shape.inset(by: 0.5)
+                    .strokeBorder(prism(light), lineWidth: max(1, size * 0.022))
+                    .opacity(isLight ? (dim ? 0.15 : 0.35) : (dim ? 0.25 : (additive ? 0.7 : 0.4)))
+                    // ライトの明るい地では加算が見えないので、通常の重ね方にする
+                    .blendMode(additive && !isLight ? .plusLighter : .normal)
             }
-            .allowsHitTesting(false)
-        } else {
-            ZStack {
-                shape.strokeBorder(prism(light), lineWidth: max(1.5, size * 0.035))
-                    .opacity(dim ? 0.25 : 0.75)
-                    .blendMode(additive ? .plusLighter : .normal)
-                shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.12), .white.opacity(dim ? 0.35 : 0.8)],
-                                                  startPoint: light.far, endPoint: light.lit),
-                                   lineWidth: max(1, size * 0.012))
+            if isLight {
+                shape.strokeBorder(Color.black.opacity(dim ? 0.1 : 0.16), lineWidth: 0.6)
+                shape.inset(by: 0.5)
+                    .strokeBorder(sheen(light, far: 0.95, middle: 0.1, lit: 0.8), lineWidth: max(0.8, size * 0.014))
+            } else {
+                shape.strokeBorder(sheen(light, far: dim ? 0.2 : 0.6, middle: 0.1, lit: dim ? 0.35 : 0.95),
+                                   lineWidth: max(0.8, size * 0.014))
             }
-            .allowsHitTesting(false)
+            if contrast == .increased {
+                shape.strokeBorder(Color.primary.opacity(GlassRules.Contrast.edgeOpacity),
+                                   lineWidth: GlassRules.Contrast.edgeWidth)
+            }
         }
+        .allowsHitTesting(false)
     }
 }
 
-/// タイルの面に乗る光と影。光の側に明るい反射、反対側に映り込み、傾けたときだけ反対側に影が出る
+/// タイルの面に乗る光と影。光の側に色の付いた反射、傾けたときだけ反対側に影が出る
 struct GlowSurfaceLight<S: Shape>: View {
     let shape: S
     let size: CGFloat
     var hue: Double? = nil
-    /// 光の側の反射の強さ
+    /// 光の側の反射の強さ（0 なら描かない）
     var glow: Double = 0.42
-    /// ライトで白い映り込みを強く乗せるか（白っぽいすりガラスのタイルだけ。画像・オンのタイル・ボタンでは白くかすむので弱くする）
-    var paleSurface = false
+    /// 反対側に薄い映り込みを乗せるか（丸いボタンだけ。アイコンは白くかすまないよう、縁の厚みと GlowSpecular に任せる）
+    var haze = false
+    /// 傾けたときの影の濃さ（ダーク）。画像では色がにごらないよう弱くする
+    var shade: Double = 0.35
     @AppStorage(GlowPalette.key) private var themeHue = GlowPalette.defaultHue
     @ObservedObject private var motion = GlowMotion.shared
     @Environment(\.colorScheme) private var scheme
@@ -467,31 +560,19 @@ struct GlowSurfaceLight<S: Shape>: View {
     var body: some View {
         let light = GlowLight(motion.tilt)
         let base = hue ?? themeHue / 360
-        if scheme == .light {
-            // ライト: 光の側に淡い色、反対側に白い映り込み、傾けたときだけ薄い影
-            ZStack {
+        let isLight = scheme == .light
+        ZStack {
+            if glow > 0 {
                 shape.fill(RadialGradient(
-                    colors: [Color(hue: base, saturation: 0.45, brightness: 1).opacity(glow * 0.8), .clear],
+                    colors: [Color(hue: base, saturation: isLight ? 0.45 : 0.3, brightness: 1)
+                        .opacity(isLight ? glow * 0.8 : glow), .clear],
                     center: light.lit, startRadius: 0, endRadius: size * 0.75))
-                shape.fill(LinearGradient(colors: [.white.opacity(paleSurface ? 0.55 : 0.1), .clear],
-                                          startPoint: light.far, endPoint: .center))
-                shape.fill(LinearGradient(colors: [.black.opacity(0.12 * light.amount), .clear],
+            }
+            if haze {
+                shape.fill(LinearGradient(colors: [.white.opacity(0.1), .clear],
                                           startPoint: light.far, endPoint: .center))
             }
-            .allowsHitTesting(false)
-        } else {
-            darkLayers(light, base)
-        }
-    }
-
-    private func darkLayers(_ light: GlowLight, _ base: Double) -> some View {
-        ZStack {
-            shape.fill(RadialGradient(
-                colors: [Color(hue: base, saturation: 0.3, brightness: 1).opacity(glow), .clear],
-                center: light.lit, startRadius: 0, endRadius: size * 0.75))
-            shape.fill(LinearGradient(colors: [.white.opacity(0.1), .clear],
-                                      startPoint: light.far, endPoint: .center))
-            shape.fill(LinearGradient(colors: [.black.opacity(0.35 * light.amount), .clear],
+            shape.fill(LinearGradient(colors: [.black.opacity((isLight ? 0.12 : shade) * light.amount), .clear],
                                       startPoint: light.far, endPoint: .center))
         }
         .allowsHitTesting(false)
@@ -499,24 +580,26 @@ struct GlowSurfaceLight<S: Shape>: View {
 }
 
 /// アイコンの表面に映り込む丸い光（照明の映り込み）。傾けると、光と反対の向きへ表面をすべるように動く。
-/// 傾けていないときは左上寄りに薄く乗る。端に境界が出ないよう、なだらかに透明になる
+/// 傾けていないときは左上の縁の近くに乗り、中央の絵や記号にはほとんどかからない。端に境界が出ないよう、なだらかに透明になる
 struct GlowSpecular<S: Shape>: View {
     let shape: S
     let size: CGFloat
+    /// いちばん明るいところの濃さ（ダーク / ライト）
+    var peak: (dark: Double, light: Double) = (0.24, 0.4)
     @ObservedObject private var motion = GlowMotion.shared
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let t = motion.tilt
-        let x = min(max(0.3 - t.width * 0.35, 0.05), 0.95)
-        let y = min(max(0.26 - t.height * 0.35, 0.05), 0.95)
-        let peak = scheme == .light ? 0.4 : 0.16
+        let x = min(max(0.28 - t.width * 0.35, 0.05), 0.95)
+        let y = min(max(0.04 - t.height * 0.3, 0), 0.95)
+        let peak = scheme == .light ? self.peak.light : self.peak.dark
         // ぼかしたように見えるよう、中心が平らで裾の長い減り方（ガウス分布に近い形）にして、範囲を広げる
         let falloff: [(Double, Double)] = [(0, 1), (0.15, 0.94), (0.3, 0.8), (0.45, 0.6),
                                            (0.6, 0.4), (0.75, 0.22), (0.9, 0.08), (1, 0)]
         shape
             .fill(RadialGradient(stops: falloff.map { .init(color: .white.opacity(peak * $0.1), location: $0.0) },
-                                 center: UnitPoint(x: x, y: y), startRadius: 0, endRadius: size * 0.8))
+                                 center: UnitPoint(x: x, y: y), startRadius: 0, endRadius: size * 0.62))
             .blendMode(scheme == .light ? .normal : .plusLighter)
             .allowsHitTesting(false)
     }
@@ -582,8 +665,7 @@ struct GlowTileBackground: View {
             shape.fill(LinearGradient(colors: useGradient ? gradientColors(isLight: isLight) : colors,
                                       startPoint: .top, endPoint: .bottom))
             GlowSurfaceLight(shape: shape, size: size, hue: hue,
-                             glow: isLight && isOn ? 0.15 : (isOn ? 0.6 : lit(dim ? 0.12 : 0.42, max: 0.8)),
-                             paleSurface: !isOn)
+                             glow: isLight && isOn ? 0.15 : (isOn ? 0.6 : lit(dim ? 0.12 : 0.42, max: 0.8)))
             GlowEdges(shape: shape, size: size, hue: hue, dim: dim, additive: !isOn)
         }
         .frame(width: size, height: size)
@@ -651,11 +733,17 @@ struct GlowIcon: View {
     let item: LaunchItem
     let size: CGFloat
     var isOn = false
+    @AppStorage(GlowGlass.key) private var level = GlowGlass.defaultLevel
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         if let file = item.iconFile, let img = loadIconImage(file) {
             let hue = glowImageHue(file)
-            let picture = Image(uiImage: img)
+            // 縁の帯だけ絵を曲げて、厚いガラス越しに見えるようにする（「透明度を下げる」では曲げない）
+            let glass = reduceTransparency
+                ? img : GlowGlass.refracted(img, file: file, size: size, level: level, scale: displayScale)
+            let picture = Image(uiImage: glass)
                 .resizable()
                 .scaledToFill()
                 .frame(width: size, height: size)
@@ -663,8 +751,8 @@ struct GlowIcon: View {
             Group {
                 if isOn { picture.colorInvert() } else { picture }
             }
-            .overlay { GlowSurfaceLight(shape: iconShape(size), size: size, hue: hue, glow: 0) }
-            .overlay { GlowSpecular(shape: iconShape(size), size: size) }
+            .overlay { GlowSurfaceLight(shape: iconShape(size), size: size, hue: hue, glow: 0, shade: 0.18) }
+            .overlay { GlowSpecular(shape: iconShape(size), size: size, peak: (dark: 0.2, light: 0.22)) }
             .overlay { GlowEdges(shape: iconShape(size), size: size, hue: hue, additive: false) }
             // 外にこぼれる光は画像の色ではなく、設定のグローの色のまま
             .background { GlowUnderLight(size: size) }
@@ -672,14 +760,18 @@ struct GlowIcon: View {
             // ベース色を指定したアイテムはその色相、それ以外は設定のグローの色（nil）
             let hue = item.baseHSB.map { $0.h / 360 }
             GlowTileBackground(size: size, hue: hue, isOn: isOn)
+                .overlay {
+                    // オンのタイルはもう明るい（ライトでは濃い）ので、映り込みは弱くする
+                    GlowSpecular(shape: iconShape(size), size: size,
+                                 peak: isOn ? (dark: 0.12, light: 0.22) : (dark: 0.24, light: 0.4))
+                }
                 .overlay { GlowSymbol(name: item.symbol, size: size, hue: hue, isOn: isOn) }
-                .overlay { GlowSpecular(shape: iconShape(size), size: size) }
                 .background { GlowUnderLight(size: size, hue: hue) }
         }
     }
 }
 
-/// 銀色の記号（オンのときは濃い色）
+/// 銀色の記号（オンのときは濃い色）。すぐ下に細い影（ライトでは明るい縁）を付けて、ガラスの上に浮かせる
 struct GlowSymbol: View {
     let name: String
     let size: CGFloat
@@ -691,7 +783,22 @@ struct GlowSymbol: View {
     @AppStorage(GlowPalette.monoKey) private var mono = false
 
     var body: some View {
-        content.glowMonochrome(mono && hue == nil)
+        ZStack {
+            if let relief {
+                Image(systemName: name).font(.system(size: size * 0.42, weight: .regular))
+                    .foregroundStyle(relief)
+                    .offset(y: size * 0.012)
+                    .accessibilityHidden(true)
+            }
+            content
+        }
+        .glowMonochrome(mono && hue == nil)
+    }
+
+    /// 記号のすぐ下に付ける細い影・明るい縁の色。ぼかしは使わない。ダークのオン（明るいタイルに濃い記号）では付けない
+    private var relief: Color? {
+        if scheme == .light { return isOn ? Color.black.opacity(0.45) : Color.white.opacity(0.7) }
+        return isOn ? nil : Color.black.opacity(0.45)
     }
 
     @ViewBuilder
@@ -746,7 +853,7 @@ struct GlowCircle: View {
         ZStack {
             Circle().fill(LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom))
             if let tint { Circle().fill(tint.opacity(0.55)) }
-            GlowSurfaceLight(shape: Circle(), size: 40, glow: min(0.35 * k, 0.7))
+            GlowSurfaceLight(shape: Circle(), size: 40, glow: min(0.35 * k, 0.7), haze: true)
             GlowEdges(shape: Circle(), size: 44)
         }
     }

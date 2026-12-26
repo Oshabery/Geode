@@ -236,14 +236,25 @@ struct TileView: View {
                         ItemIcon(item: item, size: metrics.tile, isOn: switchState ?? false)
                     }
                 }
-                .overlay(iconShape(metrics.tile).fill(Color.white.opacity(highlighted ? 0.3 : 0)))
+                .overlay {
+                    if isGlow && !reduceMotion {
+                        // グロー: 白くかぶせる代わりに、縁の光を強くして少し大きく膨らませる
+                        ZStack {
+                            iconShape(metrics.tile).fill(Color.white.opacity(highlighted ? 0.12 : 0))
+                            iconShape(metrics.tile)
+                                .strokeBorder(Color.white.opacity(highlighted ? 0.9 : 0), lineWidth: max(1, metrics.tile * 0.025))
+                        }
+                    } else {
+                        iconShape(metrics.tile).fill(Color.white.opacity(highlighted ? 0.3 : 0))
+                    }
+                }
                 .overlay {
                     if BadgeRing.enabled && item.showBadge == true {
                         BadgeRing(size: metrics.tile)
                     }
                 }
                 // 「視差効果を減らす」がオンの間は大きくせず、白く光らせるだけにする
-                .scaleEffect(highlighted && !reduceMotion ? 1.06 : 1)
+                .scaleEffect(highlighted && !reduceMotion ? (isGlow ? 1.08 : 1.06) : 1)
                 if metrics.labelHeight > 0 {
                     if isGlow {
                         label(item).foregroundStyle(scheme == .light ? Color.black.opacity(0.72) : Color.white.opacity(0.85))

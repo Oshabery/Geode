@@ -38,6 +38,7 @@ struct SettingsView: View {
                 designSection
                 if isGlow {
                     GlowColorSection()
+                    GlowGlassSection()
                     GlowMotionSection()
                 } else {
                     colorSection
@@ -462,6 +463,30 @@ struct HueSlider: View {
             case .decrement: hue = max(0, hue - 10)
             @unknown default: break
             }
+        }
+    }
+}
+
+/// ガラス: アイコンのガラスの厚み（縁の帯と、縁で絵が曲がる強さ）
+struct GlowGlassSection: View {
+    @AppStorage(GlowGlass.key) private var level = GlowGlass.defaultLevel
+
+    var body: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 4) {
+                LabeledContent("ガラスの厚み", value: level == 0 ? "なし" : "\(Int(level))")
+                Slider(value: $level, in: 0...10, step: 1) {
+                    Text("ガラスの厚み")
+                } minimumValueLabel: {
+                    Text("なし").font(.caption).foregroundStyle(.secondary)
+                } maximumValueLabel: {
+                    Text("厚い").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        } header: {
+            Text("アイコンのガラス")
+        } footer: {
+            Text("厚くするほど、アイコンの縁が広く光り、縁で絵が曲がって見えます。")
         }
     }
 }
