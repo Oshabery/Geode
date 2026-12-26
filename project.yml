@@ -62,15 +62,15 @@ targets:
           - kindle
           - paypay
           - mercari
-          - slack
           - discord
           - notion
           - chatgpt
           - claude
           - nflx
-          - zoomus
-          - msteams
           - arknightsjp
+          - endfield
+          - pokemontcgp
+          - soundquartz
     entitlements:
       path: Config/App.entitlements
       properties:

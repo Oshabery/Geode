@@ -42,7 +42,7 @@ final class CatalogStore: ObservableObject {
         var schemes = Set(userApps.map(\.scheme))
         var bundles = Set(userApps.compactMap(\.bundleId))
         for app in AppCatalog.all {
-            if schemes.contains(app.scheme) { continue }
+            if !app.scheme.isEmpty, schemes.contains(app.scheme) { continue }
             if let id = app.bundleId, bundles.contains(id) { continue }
             result.append(app)
             schemes.insert(app.scheme)
@@ -59,7 +59,7 @@ final class CatalogStore: ObservableObject {
 
     /// この iPhone にあり、スキームも分かっているアプリ
     var detected: [CatalogApp] { visible.filter { !$0.scheme.isEmpty && isOnDevice($0) } }
-    /// この iPhone にあるが、スキームが未登録のアプリ
+    /// スキームが未登録のアプリ（実機一覧にあるものと、内蔵の辞書でスキームが分からないもの）
     var missingScheme: [CatalogApp] { visible.filter { $0.scheme.isEmpty } }
     /// 辞書にはあるが、この iPhone では見つからないアプリ
     var undetected: [CatalogApp] { visible.filter { !$0.scheme.isEmpty && !isOnDevice($0) } }

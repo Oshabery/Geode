@@ -14,6 +14,7 @@ final class AppCatalogTests: XCTestCase {
 
     func testCatalogIdsAreUnique() {
         XCTAssertEqual(Set(AppCatalog.all.map(\.id)).count, AppCatalog.all.count)
+        for app in AppCatalog.all where app.scheme.isEmpty { XCTAssertNotNil(app.bundleId, app.name) }
     }
 }
 

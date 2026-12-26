@@ -68,11 +68,15 @@ enum AppCatalog {
         // ↓ 2 件のスキームは推定値（未検証）。開けない場合は URL 欄で修正する
         .init(name: "Leica FOTOS", scheme: "leicafotos://", iconSearch: "Leica FOTOS", symbol: "camera.circle"),
         .init(name: "VOX Player", scheme: "vox://", bundleId: "com.coppertino.VoxMobile", iconSearch: "VOX Music Player", symbol: "speaker.wave.2.circle"),
-        // 日本版。第三者の記録にあるスキーム（実機では未確認）
+        // 作者のアプリ（App Store に無いのでアイコンはシンボルになる）
+        .init(name: "Sound Quartz", scheme: "soundquartz://", bundleId: "com.oshabery.SoundQuartz", symbol: "music.quarternote.3"),
+        // スキームが分からないもの（空 = 未登録）。分かったら書く
+        .init(name: "Galplay", scheme: "", bundleId: "com.rengo.player", symbol: "book"),
+        // ↓ 2 件は第三者の記録にあるスキーム（実機では未確認）。アークナイツは日本版
         .init(name: "アークナイツ", scheme: "arknightsjp://", bundleId: "com.YoStarJP.Arknights", iconSearch: "アークナイツ", symbol: "gamecontroller"),
-        // ↓ ゲーム 2 件のスキームも推定値（未検証）
-        .init(name: "エンドフィールド", scheme: "endfield://", iconSearch: "アークナイツ：エンドフィールド", symbol: "gamecontroller"),
-        .init(name: "ポケポケ", scheme: "pokemontcgp://", iconSearch: "Pokémon Trading Card Game Pocket", symbol: "rectangle.portrait.on.rectangle.portrait"),
+        .init(name: "ポケポケ", scheme: "pokemontcgp://", bundleId: "jp.pokemon.pokemontcgp", iconSearch: "Pokémon Trading Card Game Pocket", symbol: "rectangle.portrait.on.rectangle.portrait"),
+        // ↓ このスキームも推定値（未検証）
+        .init(name: "エンドフィールド", scheme: "endfield://", bundleId: "com.gryphline.endfield.ios", iconSearch: "アークナイツ：エンドフィールド", symbol: "gamecontroller"),
         .init(name: "Uber", scheme: "uber://", bundleId: "com.ubercab.UberClient", symbol: "car"),
         .init(name: "Twitch", scheme: "twitch://", bundleId: "tv.twitch", symbol: "play.tv"),
         .init(name: "Pinterest", scheme: "pinterest://", bundleId: "pinterest", symbol: "pin"),

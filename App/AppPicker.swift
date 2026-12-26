@@ -78,7 +78,7 @@ struct AppPicker: View {
                             }
                     }
                 } header: {
-                    Text("この iPhone にあるアプリ（スキーム未登録）")
+                    Text("スキーム未登録のアプリ")
                 } footer: {
                     Text("右にスワイプして URL スキームを登録すると、以後は上の一覧に出ます。")
                 }

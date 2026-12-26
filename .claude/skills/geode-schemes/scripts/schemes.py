@@ -49,6 +49,8 @@ def check():
     rest = [f"{n}（{s}）" for s, n in third.items() if s not in names]
     if rest:
         print("宣言していない（自動では見つからないが、選べば開ける）: " + "、".join(rest))
+    if blank := [n for n, s, _ in apps if not s]:
+        print("スキーム未登録: " + "、".join(blank))
     for e in errors:
         print("× " + e)
     if not errors:
