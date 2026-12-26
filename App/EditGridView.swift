@@ -146,7 +146,10 @@ struct EditGridView: View {
                         labelSpacing: labelSpacing, outerMargin: outerMargin, offsetY: gridOffsetY)
         }
         let metrics = make(labels: showLabels)
-        return windowed && showLabels && metrics.slotSide < CompactStrip.threshold ? make(labels: false) : metrics
+        guard windowed, showLabels else { return metrics }
+        // 端末を横に持つと、名前はキャンバスの横の間隔の側に出る。間隔が狭いと隣のアイコンに重なるので隠す
+        let collides = CanvasRotation.isQuarterTurn(iconAngle) && metrics.gapX < metrics.labelHeight
+        return metrics.slotSide < CompactStrip.threshold || collides ? make(labels: false) : metrics
     }
 
     private var grid: some View {
@@ -178,7 +181,7 @@ struct EditGridView: View {
                 // 削除ボタン（×）はすべてのタイルより上の層に置く。タイルの中に置くと、iPad でアイコンを回したとき
                 // × が隣のマスにかかり、隣のタイルのタップが先に反応していた
                 ForEach(slots.keys.sorted(), id: \.self) { slot in
-                    if slot != reservedSlot, slot != dragFrom, slot != hoverSlot, let item = slots[slot] {
+                    if slot != reservedSlot, slot != dragFrom, slot != hoverSlot, showsDelete(metrics), let item = slots[slot] {
                         deleteButton(slot, item, size: deleteSize(metrics))
                             .modifier(OrientationReveal(token: revealToken,
                                                         delay: OrientationReveal.delay(slot: slot, layout: layout),
@@ -300,6 +303,10 @@ struct EditGridView: View {
     private func deleteSize(_ metrics: GridMetrics) -> CGFloat {
         windowed ? min(26, max(18, metrics.tile * 0.42)) : 26
     }
+
+    /// 小さなウィンドウでアイコンがとても小さいとき（トレイを開いたときなど）は、× がアイコンを隠すので出さない。
+    /// その間も、アイコンをタップした編集画面の「削除」で消せる
+    private func showsDelete(_ metrics: GridMetrics) -> Bool { !windowed || metrics.tile >= 30 }
 
     private func deleteButton(_ slot: Int, _ item: LaunchItem, size: CGFloat) -> some View {
         Button {

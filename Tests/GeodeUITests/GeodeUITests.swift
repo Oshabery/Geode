@@ -304,6 +304,8 @@ final class GeodeUITests: XCTestCase {
         var controls: [(String, CGRect)] = [], tiles: [(String, CGRect)] = []
         for button in app.buttons.allElementsBoundByIndex where button.exists {
             let id = button.identifier.isEmpty ? button.label : button.identifier
+            // メニューの中に入れ子で出てくる、名前の無いボタン（メニュー自身と同じ場所）は数えない
+            if id.isEmpty { continue }
             if id.hasPrefix("empty-slot-") || id.hasSuffix("を削除") {
                 tiles.append((id, button.frame))
             } else {

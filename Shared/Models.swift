@@ -510,6 +510,7 @@ enum SharedStorage {
             if parts.count == 2 {
                 board.layout = GridLayout(columns: parts[0], rows: parts[1])
                 for slot in stride(from: 20, to: board.layout.capacity, by: 2) { board.slots[slot] = item("App\(slot)", "app.fill") }
+                board.slots = board.slots.filter { $0.key < board.layout.capacity }
                 board.landscapeSlots = nil
             }
         }
