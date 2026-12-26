@@ -52,6 +52,8 @@ struct TrayEntry: Identifiable, Hashable {
 /// （グループの中身を配置中なら、そのグループの中）。閉じると小さなボタンだけになる
 struct AppTray: View {
     let orientation: BoardOrientation
+    /// iPad の小さなウィンドウ: 開閉ボタンの横に列と行の操作を並べ、トレイは低くして、マスが見えるようにする
+    var windowed = false
     @EnvironmentObject private var store: BoardStore
     @ObservedObject private var catalog = CatalogStore.shared
     @AppStorage("trayOpen") private var open = false
@@ -71,24 +73,26 @@ struct AppTray: View {
     var body: some View {
         VStack(spacing: 10) {
             // 開閉ボタンは右下に置く（下端の真ん中には行の取っ手があるので重ねない）
-            HStack {
-                Spacer()
-                toggleButton
+            if windowed {
+                windowedBar
+            } else {
+                HStack {
+                    Spacer()
+                    toggleButton()
+                }
             }
 
             if open {
-                VStack(spacing: 10) {
-                    Picker("トレイの中身", selection: $tab) {
-                        Text("アプリ").tag(0)
-                        Text("本体の操作").tag(1)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-
-                    if tab == 0 {
-                        TextField("アプリを検索", text: $query)
-                            .textFieldStyle(.roundedBorder)
-                            .submitLabel(.search)
+                VStack(spacing: windowed ? GlassRules.Spacing.s : 10) {
+                    if windowed {
+                        // 切り替えと検索を 1 段にまとめて低くする
+                        HStack(spacing: GlassRules.Spacing.s) {
+                            tabPicker
+                            if tab == 0 { searchField }
+                        }
+                    } else {
+                        tabPicker
+                        if tab == 0 { searchField }
                     }
 
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -105,12 +109,15 @@ struct AppTray: View {
                         }
                     }
 
-                    Text(message ?? "マスへドラッグするか、タップすると空いているマスに置きます")
-                        .font(.caption)
-                        .foregroundStyle(message == nil ? Color.secondary : Color.orange)
-                        .multilineTextAlignment(.center)
+                    // 小さなウィンドウでは、知らせることがあるときだけ出す
+                    if !windowed || message != nil {
+                        Text(message ?? "マスへドラッグするか、タップすると空いているマスに置きます")
+                            .font(.caption)
+                            .foregroundStyle(message == nil ? Color.secondary : Color.orange)
+                            .multilineTextAlignment(.center)
+                    }
                 }
-                .padding(14)
+                .padding(windowed ? GlassRules.Spacing.m : 14)
                 .frame(maxWidth: 560)
                 .glass(in: RoundedRectangle(cornerRadius: GlassRules.Radius.panel, style: .continuous))
                 .glassMorphID("trayPanel", in: trayGlass)
@@ -131,18 +138,61 @@ struct AppTray: View {
         return reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity)
     }
 
-    private var toggleButton: some View {
+    private var tabPicker: some View {
+        Picker("トレイの中身", selection: $tab) {
+            Text("アプリ").tag(0)
+            Text("本体の操作").tag(1)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+    }
+
+    private var searchField: some View {
+        TextField("アプリを検索", text: $query)
+            .textFieldStyle(.roundedBorder)
+            .submitLabel(.search)
+    }
+
+    /// 小さなウィンドウの下の帯: 列と行の操作と、開閉ボタン。幅が足りなければ、ボタンを記号だけに、次に列と行をメニューにまとめる。
+    /// グループの中身を配置している間は、列と行は出さない（グリッドはホームと共通のため。これまでどおり）
+    private var windowedBar: some View {
+        ViewThatFits(in: .horizontal) {
+            barRow(asMenu: false, iconOnly: false)
+            barRow(asMenu: false, iconOnly: true)
+            barRow(asMenu: true, iconOnly: true)
+        }
+    }
+
+    private func barRow(asMenu: Bool, iconOnly: Bool) -> some View {
+        HStack(spacing: GlassRules.Spacing.m) {
+            if store.editingGroupSlot == nil { GridSizeBar(orientation: orientation, asMenu: asMenu) }
+            Spacer(minLength: 0)
+            toggleButton(iconOnly: iconOnly)
+        }
+    }
+
+    private func toggleButton(iconOnly: Bool = false) -> some View {
         Button {
             withAnimation(GlassRules.Motion.fluid(reduceMotion: reduceMotion)) { open.toggle() }
         } label: {
-            Label(open ? "トレイを閉じる" : "アプリを追加", systemImage: open ? "chevron.down" : "plus")
-                // ＋と下向きの矢印の入れ替えは、記号の入れ替えの動きで
-                .contentTransition(.symbolEffect(.replace))
-                .font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 16)
-                .frame(height: 36)
+            Group {
+                if iconOnly {
+                    Image(systemName: open ? "chevron.down" : "plus.app")
+                        .frame(width: GlassRules.Size.minTap)
+                } else {
+                    Label(open ? "トレイを閉じる" : "アプリを追加", systemImage: open ? "chevron.down" : "plus")
+                        .lineLimit(1)
+                        .padding(.horizontal, 16)
+                }
+            }
+            // ＋と下向きの矢印の入れ替えは、記号の入れ替えの動きで
+            .contentTransition(.symbolEffect(.replace))
+            .font(.subheadline.weight(.semibold))
+            .frame(height: windowed ? GlassRules.Size.minTap : 36)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(open ? "トレイを閉じる" : "アプリを追加")
         .glass(in: Capsule(), interactive: true)
         .glassMorphID("trayButton", in: trayGlass)
         .accessibilityIdentifier("geode-tray-toggle")

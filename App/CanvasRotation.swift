@@ -59,6 +59,16 @@ enum CanvasRotation {
         isQuarterTurn(windowDegrees) ? CGSize(width: window.height, height: window.width) : window
     }
 
+    /// 持った向きから見た上下左右の空きを、動かさないキャンバスの上下左右に直す（`PageSwipe.canvasVector` と同じ回し方）
+    static func canvasInsets(_ user: EdgeInsets, iconDegrees: Double) -> EdgeInsets {
+        switch normalized(iconDegrees) {
+        case 90: return EdgeInsets(top: user.leading, leading: user.bottom, bottom: user.trailing, trailing: user.top)
+        case -90: return EdgeInsets(top: user.trailing, leading: user.top, bottom: user.leading, trailing: user.bottom)
+        case 180: return EdgeInsets(top: user.bottom, leading: user.trailing, bottom: user.top, trailing: user.leading)
+        default: return user
+        }
+    }
+
     /// 変換の回転角（度）
     static func degrees(of transform: CGAffineTransform) -> Double {
         atan2(Double(transform.b), Double(transform.a)) * 180 / .pi

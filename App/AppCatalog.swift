@@ -81,7 +81,9 @@ enum AppCatalog {
         .init(name: "アークナイツ", scheme: "arknightsjp://", bundleId: "com.YoStarJP.Arknights", iconSearch: "アークナイツ", symbol: "gamecontroller", confirmed: true),
         .init(name: "ポケポケ", scheme: "pokemontcgp://", bundleId: "jp.pokemon.pokemontcgp", iconSearch: "Pokémon Trading Card Game Pocket", symbol: "rectangle.portrait.on.rectangle.portrait", confirmed: true),
         // ↓ このスキームも推定値（未検証）
-        .init(name: "エンドフィールド", scheme: "endfieldjp://", bundleId: "com.gryphline.endfield.ios", iconSearch: "アークナイツ：エンドフィールド", symbol: "gamecontroller"),
+        // エンドフィールド: endfield:// も endfieldjp:// も実機で開かなかった。開発元は公式サイトでも自社のアプリでも
+        // この link で開いている（スキームは使っていない）ので、link で開く
+        .init(name: "エンドフィールド", scheme: "endfield://", bundleId: "com.gryphline.endfield.ios", iconSearch: "アークナイツ：エンドフィールド", symbol: "gamecontroller", link: "https://endfield.gryphline.com/u-link/"),
         .init(name: "Uber", scheme: "uber://", bundleId: "com.ubercab.UberClient", symbol: "car"),
         .init(name: "Twitch", scheme: "twitch://", bundleId: "tv.twitch", symbol: "play.tv"),
         .init(name: "Pinterest", scheme: "pinterest://", bundleId: "pinterest", symbol: "pin"),
@@ -103,7 +105,9 @@ enum AppCatalog {
 
     /// スキームで開けなかったときに試すリンク
     static func fallbackLink(for urlString: String) -> URL? {
-        all.first { !$0.scheme.isEmpty && $0.scheme == urlString }?.link.flatMap { URL(string: $0) }
+        // endfieldjp:// は実機で試すために入れた形。そのまま置いてあっても開けるようにする
+        let scheme = urlString == "endfieldjp://" ? "endfield://" : urlString
+        return all.first { !$0.scheme.isEmpty && $0.scheme == scheme }?.link.flatMap { URL(string: $0) }
     }
 
     static func scheme(forBundleId id: String) -> String? {

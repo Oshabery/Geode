@@ -47,6 +47,8 @@ struct ContentView: View {
     @AppStorage("outerMargin") private var outerMargin = GridDefaults.outerMargin
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showSettings = false
+    /// 編集中に下に出している帯とトレイの高さ（小さなウィンドウで、グリッドを重ねないために測る）
+    @State private var trayHeight = GlassRules.Size.minTap + GlassRules.Spacing.s
     /// iPad の向き（アイコンを回す角度と、縦 / 横どちらの配置を出すか）
     @ObservedObject private var canvas = CanvasOrientation.shared
     private let isPad = UIDevice.current.userInterfaceIdiom == .pad
@@ -65,8 +67,8 @@ struct ContentView: View {
     }
 
     /// 編集モードのページの切り替え・追加・削除
-    private var editPageControl: some View {
-        EditPageControl(count: store.board.pageCount, current: store.currentPage,
+    private func editPageControl(_ style: EditPageControl.Style = .full) -> some View {
+        EditPageControl(style: style, count: store.board.pageCount, current: store.currentPage,
                         onSelect: { page in
                             withAnimation(GlassRules.Motion.fluid(reduceMotion: reduceMotion)) { _ = store.showPage(page) }
                         },
@@ -109,6 +111,11 @@ struct ContentView: View {
         guard isPad, compactStrip, !editing else { return false }
         // とても低い横長のウィンドウでは、行の少ないページでもボタンとグリッドが重なるので、必ずスライドで選ぶ表示にする
         if window.width > window.height, window.height < CompactStrip.lowHeight { return true }
+        return gridTooSmall(window: window, edge: edge)
+    }
+
+    /// 四辺を edge ずつ空けたとき、今のページのマスが小さくなりすぎるか
+    private func gridTooSmall(window: CGSize, edge: CGFloat) -> Bool {
         let canvasSize = CanvasRotation.fixedSize(window: window, windowDegrees: canvas.iconDegrees)
         let area = CGSize(width: canvasSize.width - 2 * edge, height: canvasSize.height - 2 * edge)
         guard area.width > 1, area.height > 1 else { return true }
@@ -116,6 +123,28 @@ struct ContentView: View {
                                   showLabels: showLabels, gapX: gridGapX, gapY: gridGapY, iconScale: 1,
                                   labelSpacing: labelSpacing, outerMargin: outerMargin)
         return metrics.slotSide < CompactStrip.threshold
+    }
+
+    /// 全画面ではない iPad のウィンドウか
+    private func isWindowed(_ window: CGSize) -> Bool {
+        let screen = UIScreen.main.bounds.size
+        return isPad && window.width * window.height < screen.width * screen.height * 0.95
+    }
+
+    /// 小さなウィンドウの編集で、グリッドのまわりに空ける分（持った向きの上下左右）。上のボタンと下の帯（`trayHeight`）に
+    /// 重ならない分を空ける。マスが小さくなりすぎるときは、左右の余白をグリッドに回す。それ以外は普段と同じ大きさのまま
+    private func windowEditInsets(window: CGSize, safe: EdgeInsets, edge: CGFloat) -> EdgeInsets {
+        let side = gridTooSmall(window: window, edge: edge) ? GlassRules.Spacing.s : edge
+        let top = safe.top + Self.topBarHeight
+        let layout = store.board.layout(for: orientation, page: store.currentPage)
+        let lines = CGFloat(orientation == .landscape ? layout.columns : layout.rows)
+        // トレイを開いたときも、マスがトレイに隠れないよう縮める。縮めても入らないほど低いときだけ、トレイを上に重ねる
+        let withTray = safe.bottom + trayHeight + GlassRules.Spacing.xs
+        let bottom = window.height - top - withTray >= lines * 30
+            ? withTray : safe.bottom + GlassRules.Size.minTap + GlassRules.Spacing.m
+        let small = side < edge
+        return EdgeInsets(top: small ? top : max(top, edge), leading: safe.leading + side,
+                          bottom: small ? bottom : max(bottom, edge), trailing: safe.trailing + side)
     }
 
     /// iPad の小さなウィンドウ: 横に長ければボタンを左右に、縦に長ければ上に置き、残りでスライドで選ぶ。
@@ -145,6 +174,7 @@ struct ContentView: View {
                 editButton
             }
             .padding(.horizontal, 10)
+            .modifier(WindowControlsClearance())
             .padding(.top, 6)
             .padding(.bottom, bottom)
         } else {
@@ -157,6 +187,7 @@ struct ContentView: View {
                 }
                 .padding(.horizontal, 16)
                 .frame(height: Self.topBarHeight)
+                .modifier(WindowControlsClearance())
                 strip
                     .padding(.bottom, bottom)
             }
@@ -230,8 +261,20 @@ struct ContentView: View {
         .accessibilityIdentifier("geode-edit-revert")
     }
 
-    private var topBar: some View {
-        HStack {
+    /// iPad: どちらの向きの並びを編集しているか
+    private var orientationLabel: some View {
+        Text(orientation == .landscape ? "横画面の並びを編集中" : "縦画面の並びを編集中")
+            .font(.footnote.weight(.semibold))
+            .lineLimit(1)
+            .padding(.horizontal, 14)
+            .frame(height: 32)
+            .glass(in: Capsule())
+            .glassMaterialize()
+            .accessibilityIdentifier("geode-editing-orientation")
+    }
+
+    private func topBar(windowed: Bool = false) -> some View {
+        HStack(spacing: windowed ? GlassRules.Spacing.s : nil) {
             settingsButton
             Spacer()
             if editing, let slot = store.editingGroupSlot,
@@ -251,25 +294,31 @@ struct ContentView: View {
                 .accessibilityValue("\(group.name)の中身を編集中")
                 .accessibilityIdentifier("geode-editing-group")
                 Spacer()
+            } else if windowed && editing {
+                // 小さなウィンドウ: 残った幅に入る形を選ぶ（入りきらずにボタンがはみ出さないように）
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        orientationLabel
+                        editPageControl()
+                    }
+                    editPageControl(.full)
+                    editPageControl(.dots)
+                    editPageControl(.menu)
+                }
+                .layoutPriority(1)
+                Spacer(minLength: 0)
             } else if isPad && editing {
                 // iPad: どちらの向きの並びを編集しているかを示す（縦と横で別々の並び）。狭いウィンドウではページの操作だけ
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {
-                        Text(orientation == .landscape ? "横画面の並びを編集中" : "縦画面の並びを編集中")
-                            .font(.footnote.weight(.semibold))
-                            .lineLimit(1)
-                            .padding(.horizontal, 14)
-                            .frame(height: 32)
-                            .glass(in: Capsule())
-                            .glassMaterialize()
-                            .accessibilityIdentifier("geode-editing-orientation")
-                        editPageControl
+                        orientationLabel
+                        editPageControl()
                     }
-                    editPageControl
+                    editPageControl()
                 }
                 Spacer()
             } else if editing {
-                editPageControl
+                editPageControl()
                 Spacer()
             }
             if editing { revertButton }
@@ -288,11 +337,11 @@ struct ContentView: View {
 
     /// グリッド（通常モード / 編集モード）
     @ViewBuilder
-    private var grid: some View {
+    private func grid(windowed: Bool = false) -> some View {
         if editing {
             EditGridView(slots: pageSlots, layout: store.board.layout(for: orientation, page: store.currentPage),
                          allowGroups: true,
-                         orientation: orientation)
+                         orientation: orientation, windowed: windowed)
                 // 向き・ページが変わったら、編集中の状態（開いている編集画面など）を捨てて作り直す。
                 // 古い向き・ページのマス番号のまま、別の配置へ保存してしまわないようにするため
                 .id(EditGridIdentity(orientation: orientation, page: store.currentPage))
@@ -307,13 +356,13 @@ struct ContentView: View {
     /// iPhone: 上のボタンとグリッド
     private var mainContent: some View {
         VStack(spacing: 0) {
-            topBar
-            grid
+            topBar()
+            grid()
             if DockBar.enabled {
                 DockBar(editing: editing)
             }
         }
-        .overlay(alignment: .bottom) { tray }
+        .overlay(alignment: .bottom) { tray() }
         // ページの点はグリッドの下（ホームインジケータとの間の余白）に置き、グリッドの大きさは変えない
         .overlay {
             GeometryReader { geo in
@@ -326,10 +375,11 @@ struct ContentView: View {
 
     /// 編集モードの下に出す、アプリのトレイ（マスへドラッグ、またはタップで空きマスに置く）
     @ViewBuilder
-    private var tray: some View {
+    private func tray(windowed: Bool = false) -> some View {
         if editing {
-            AppTray(orientation: orientation)
+            AppTray(orientation: orientation, windowed: windowed)
                 .padding(.bottom, 8)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { trayHeight = $0 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
@@ -358,15 +408,20 @@ struct ContentView: View {
             let compact = wantsCompact(window: window, edge: edge)
             let wide = window.width > window.height
             let low = compact && wide && window.height < CompactStrip.lowHeight
+            let windowed = isWindowed(window)
+            let around = windowed && editing
+                ? windowEditInsets(window: window, safe: insets, edge: edge)
+                : EdgeInsets(top: edge, leading: edge, bottom: edge, trailing: edge)
             ZStack(alignment: .top) {
                 // 小さなウィンドウでは、キャンバスには背景だけを描き、上にスライドで選ぶ表示を重ねる
                 // （キャンバスは残す: 端末の向きを読み続けるため）
-                FixedCanvas(content: fixedLayer(edge: edge, showGrid: !compact))
+                FixedCanvas(content: fixedLayer(around: around, showGrid: !compact, windowed: windowed))
                     .ignoresSafeArea()
                 if compact {
                     compactContent(window: window, wide: wide, low: low)
                 } else {
-                    topBar
+                    topBar(windowed: windowed)
+                        .modifier(WindowControlsClearance(enabled: windowed))
                         // グループを開いている間は、暗い背景の上に出ないよう隠す
                         .opacity(store.groupLayerOpen ? 0 : 1)
                         .allowsHitTesting(!store.groupLayerOpen)
@@ -374,7 +429,7 @@ struct ContentView: View {
                 }
             }
             // トレイはウィンドウ側（持った向きの下）に出す。マスへのドラッグは iOS のドラッグ＆ドロップなので、回したキャンバスにも落とせる
-            .overlay(alignment: .bottom) { tray }
+            .overlay(alignment: .bottom) { tray(windowed: windowed) }
             // ページの点も持った向きの下（グリッドの外の余白）に出す
             .overlay(alignment: .bottom) {
                 // とても低いウィンドウでは、アイコンと同じ列に出す（compactContent）
@@ -386,13 +441,16 @@ struct ContentView: View {
     }
 
     /// 動かさないキャンバスの中身。別の UIHostingController で描くので、環境の値はここで渡し直す
-    private func fixedLayer(edge: CGFloat, showGrid: Bool) -> some View {
+    /// around はグリッドのまわりに空ける分（持った向きの上下左右）
+    private func fixedLayer(around: EdgeInsets, showGrid: Bool, windowed: Bool) -> some View {
         GeometryReader { geo in
             ZStack(alignment: .topLeading) {
                 background
                 if showGrid {
-                    grid
-                        .padding(edge)
+                    grid(windowed: windowed)
+                        .padding(CanvasRotation.canvasInsets(around, iconDegrees: canvas.iconDegrees))
+                        // 小さなウィンドウでトレイを開け閉めしたとき
+                        .animation(GlassRules.Motion.fluid(reduceMotion: reduceMotion), value: around.bottom)
                 }
                 if SharedStorage.isUITesting {
                     // UI テスト用の目印: キャンバスの左上の角（端末を縦に持ったときの左上）。回しても画面上で動かないことを確かめる
@@ -498,8 +556,10 @@ private struct EditGridIdentity: Hashable {
 /// iPadOS 26 以降のウィンドウの左上のボタン（閉じる・しまう・並べる）を避けて、中身を右へ寄せる。
 /// とても低いウィンドウでは上の余白も使うので、ボタンと重ならないようにする（ボタンが無いときは動かない）
 private struct WindowControlsClearance: ViewModifier {
+    var enabled = true
+
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, *), enabled {
             content.containerCornerOffset(.leading, sizeToFit: true)
         } else {
             content

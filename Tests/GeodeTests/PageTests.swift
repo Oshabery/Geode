@@ -1,5 +1,6 @@
 import XCTest
 import CoreGraphics
+import SwiftUI
 @testable import Geode
 
 /// ページ（配置の 2 パターン目以降）の保存と切り替えの計算
@@ -153,6 +154,19 @@ final class PageSwipeTests: XCTestCase {
         assertClose(PageSwipe.userVector(CGSize(width: 1, height: 0), iconDegrees: 90), CGSize(width: 0, height: -1))
         // 持った人の右へ動かすには、キャンバスの下へ動かす
         assertClose(PageSwipe.canvasVector(CGSize(width: 1, height: 0), iconDegrees: 90), CGSize(width: 0, height: 1))
+        // 余白も同じ回し方: 持った向きの上（0, -1）が、キャンバスのどの辺になるかを canvasVector と照らし合わせる
+        let user = EdgeInsets(top: 1, leading: 2, bottom: 3, trailing: 4)
+        for degrees in [0.0, 90, -90, 180, 270] {
+            let canvas = CanvasRotation.canvasInsets(user, iconDegrees: degrees)
+            let sides: [(CGSize, CGFloat)] = [(CGSize(width: 0, height: -1), 1), (CGSize(width: -1, height: 0), 2),
+                                              (CGSize(width: 0, height: 1), 3), (CGSize(width: 1, height: 0), 4)]
+            for (direction, amount) in sides {
+                let v = PageSwipe.canvasVector(direction, iconDegrees: degrees)
+                let side = v.height < -0.5 ? canvas.top : v.height > 0.5 ? canvas.bottom
+                    : v.width < -0.5 ? canvas.leading : canvas.trailing
+                XCTAssertEqual(side, amount, "\(degrees) 度")
+            }
+        }
         assertClose(PageSwipe.userVector(CGSize(width: 3, height: 4), iconDegrees: 0), CGSize(width: 3, height: 4))
     }
 

@@ -79,6 +79,10 @@ struct PageDots: View {
 
 /// 編集モードの上に出す、ページの切り替え・追加・複製・削除
 struct EditPageControl: View {
+    /// full: ‹ 点 › とメニュー、dots: 点とメニュー、menu: 「1/2」のメニューだけ（前後のページもメニューに入れる）。
+    /// 下の 2 つは iPad の小さなウィンドウで幅が足りないとき
+    enum Style { case full, dots, menu }
+    var style = Style.full
     let count: Int
     let current: Int
     let onSelect: (Int) -> Void
@@ -87,20 +91,31 @@ struct EditPageControl: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Button { onSelect(current - 1) } label: {
-                Image(systemName: "chevron.backward").frame(width: 30, height: 36)
+            if style == .full {
+                Button { onSelect(current - 1) } label: {
+                    Image(systemName: "chevron.backward").frame(width: 30, height: 36)
+                }
+                .disabled(current == 0)
+                .accessibilityLabel("前のページ")
+                .accessibilityIdentifier("geode-page-prev")
             }
-            .disabled(current == 0)
-            .accessibilityLabel("前のページ")
-            .accessibilityIdentifier("geode-page-prev")
-            PageDots(count: count, current: current, onSelect: onSelect)
-            Button { onSelect(current + 1) } label: {
-                Image(systemName: "chevron.forward").frame(width: 30, height: 36)
+            if style != .menu { PageDots(count: count, current: current, onSelect: onSelect) }
+            if style == .full {
+                Button { onSelect(current + 1) } label: {
+                    Image(systemName: "chevron.forward").frame(width: 30, height: 36)
+                }
+                .disabled(current + 1 >= count)
+                .accessibilityLabel("次のページ")
+                .accessibilityIdentifier("geode-page-next")
             }
-            .disabled(current + 1 >= count)
-            .accessibilityLabel("次のページ")
-            .accessibilityIdentifier("geode-page-next")
             Menu {
+                if style == .menu && count > 1 {
+                    Button { onSelect(current - 1) } label: { Label("前のページ", systemImage: "chevron.backward") }
+                        .disabled(current == 0)
+                    Button { onSelect(current + 1) } label: { Label("次のページ", systemImage: "chevron.forward") }
+                        .disabled(current + 1 >= count)
+                    Divider()
+                }
                 Button { onAdd(false) } label: { Label("空のページを追加", systemImage: "plus.rectangle") }
                     .disabled(count >= Board.maxPages)
                     .accessibilityIdentifier("geode-page-add-empty")
@@ -112,7 +127,11 @@ struct EditPageControl: View {
                         .accessibilityIdentifier("geode-page-delete")
                 }
             } label: {
-                Image(systemName: "plus.rectangle.on.rectangle").frame(width: 34, height: 36)
+                if style == .menu {
+                    Text("\(current + 1)/\(count)").monospacedDigit().fixedSize().frame(minWidth: 36, minHeight: 36)
+                } else {
+                    Image(systemName: "plus.rectangle.on.rectangle").frame(width: 34, height: 36)
+                }
             }
             .accessibilityLabel("ページの追加と削除")
             .accessibilityIdentifier("geode-page-menu")

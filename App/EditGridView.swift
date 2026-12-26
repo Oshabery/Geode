@@ -25,6 +25,9 @@ struct EditGridView: View {
     var canTakeOut = false
     /// 編集している並びの向き（アイコンを隣のページへ移すときに使う）
     var orientation: BoardOrientation = .portrait
+    /// iPad の小さなウィンドウ（全画面でない）: 行と列の操作はグリッドに重ねず、下の帯（`GridSizeBar`）に出す。
+    /// 狭くてアイコンが小さくなるときは、アプリ名を隠してアイコンを大きくし、× も小さくする
+    var windowed = false
     @EnvironmentObject private var store: BoardStore
 
     @AppStorage("showLabels") private var showLabels = true
@@ -96,7 +99,7 @@ struct EditGridView: View {
                                  GridDrop.takeOut(&slots, child: child, from: open.slot, layout: layout, edited: edited)
                              },
                              canTakeOut: GridDrop.slotOutside(slots, group: open.slot, layout: layout) != nil,
-                             orientation: orientation)
+                             orientation: orientation, windowed: windowed)
                     .transition(.opacity)
             } else {
                 grid
@@ -136,11 +139,19 @@ struct EditGridView: View {
         }
     }
 
+    private func gridMetrics(_ size: CGSize) -> GridMetrics {
+        func make(labels: Bool) -> GridMetrics {
+            GridMetrics(size: size, layout: layout, showLabels: labels,
+                        gapX: gridGapX, gapY: gridGapY, iconScale: iconScale,
+                        labelSpacing: labelSpacing, outerMargin: outerMargin, offsetY: gridOffsetY)
+        }
+        let metrics = make(labels: showLabels)
+        return windowed && showLabels && metrics.slotSide < CompactStrip.threshold ? make(labels: false) : metrics
+    }
+
     private var grid: some View {
         GeometryReader { geo in
-            let metrics = GridMetrics(size: geo.size, layout: layout, showLabels: showLabels,
-                                      gapX: gridGapX, gapY: gridGapY, iconScale: iconScale,
-                                      labelSpacing: labelSpacing, outerMargin: outerMargin, offsetY: gridOffsetY)
+            let metrics = gridMetrics(geo.size)
             ZStack {
                 Color.clear
                 if showGridLines { GridLines(metrics: metrics) }
@@ -168,7 +179,7 @@ struct EditGridView: View {
                 // × が隣のマスにかかり、隣のタイルのタップが先に反応していた
                 ForEach(slots.keys.sorted(), id: \.self) { slot in
                     if slot != reservedSlot, slot != dragFrom, slot != hoverSlot, let item = slots[slot] {
-                        deleteButton(slot, item)
+                        deleteButton(slot, item, size: deleteSize(metrics))
                             .modifier(OrientationReveal(token: revealToken,
                                                         delay: OrientationReveal.delay(slot: slot, layout: layout),
                                                         hidden: iconsHidden))
@@ -176,8 +187,8 @@ struct EditGridView: View {
                             .zIndex(1)
                     }
                 }
-                // 行と列の取っ手（ホームのときだけ。グリッドの右端に列、下端に行）
-                if !isGroupLayer && !iconsHidden && dragFrom == nil {
+                // 行と列の取っ手（ホームのときだけ。グリッドの右端に列、下端に行）。小さなウィンドウでは下の帯に出す
+                if !windowed && !isGroupLayer && !iconsHidden && dragFrom == nil {
                     sizeHandles(metrics: metrics, bounds: geo.size)
                 }
             }
@@ -222,14 +233,7 @@ struct EditGridView: View {
         if let columns { new.columns = min(max(columns, columnRange.lowerBound), columnRange.upperBound) }
         if let rows { new.rows = min(max(rows, rowRange.lowerBound), rowRange.upperBound) }
         guard new != layout else { return true }
-        var ok = false
-        withAnimation(GlassRules.Motion.snappy(reduceMotion: reduceMotion)) { ok = store.applyLayout(new) }
-        if ok {
-            UISelectionFeedbackGenerator().selectionChanged()
-        } else {
-            UINotificationFeedbackGenerator().notificationOccurred(.error)
-        }
-        return ok
+        return store.resizeGrid(to: new, reduceMotion: reduceMotion)
     }
 
     private func beginPinch() {
@@ -292,14 +296,21 @@ struct EditGridView: View {
         return true
     }
 
-    private func deleteButton(_ slot: Int, _ item: LaunchItem) -> some View {
+    /// × の大きさ。小さなウィンドウでアイコンが小さいときは、アイコンを隠さないよう × も小さくする
+    private func deleteSize(_ metrics: GridMetrics) -> CGFloat {
+        windowed ? min(26, max(18, metrics.tile * 0.42)) : 26
+    }
+
+    private func deleteButton(_ slot: Int, _ item: LaunchItem, size: CGFloat) -> some View {
         Button {
             slots[slot] = nil
         } label: {
             Image(systemName: "xmark")
-                .font(.caption.bold())
-                .frame(width: 26, height: 26)
+                .font(size < 26 ? .system(size: size * 0.46, weight: .bold) : .caption.bold())
+                .frame(width: size, height: size)
                 .styledCircleGlass(interactive: true)
+                // 小さく描いても、押せる範囲は 26pt のまま
+                .contentShape(Circle().inset(by: (size - 26) / 2))
         }
         .accessibilityLabel("\(item.name)を削除")
     }
@@ -307,7 +318,8 @@ struct EditGridView: View {
     /// × の中心: アイコンの左上の角から少し外（持った向きで見た左上）。iPad でアイコンを回しているときは、同じだけ回した位置
     private func deleteButtonCenter(_ slot: Int, metrics: GridMetrics) -> CGPoint {
         // マスの中心から見た、回す前の位置（タイルの左上から 8pt 外にはみ出した 26pt の丸の中心）
-        rotated(metrics.center(slot), dx: -metrics.cellSize.width / 2 + 5, dy: -metrics.cellSize.height / 2 + 5)
+        let inset = deleteSize(metrics) * 5 / 26
+        return rotated(metrics.center(slot), dx: -metrics.cellSize.width / 2 + inset, dy: -metrics.cellSize.height / 2 + inset)
     }
 
     /// マスの中心から (dx, dy) ずれた点。iPad でアイコンを回しているときは、マスの中心のまわりに同じだけ回す
@@ -553,17 +565,20 @@ struct GridSizeHandle: View {
     let pitch: CGFloat
     /// iPad: 数字だけ持った向きで読めるように回す
     var iconAngle: Double = 0
+    /// 下の帯に出すときの名前（「列」「行」）。帯では − 列 4 ＋ の横並びにし、どちらも右へ引くと増える。
+    /// 端末を横に持っているときはキャンバスの列が見た目の行になるので、見えているとおりの名前を渡す
+    var barTitle: String? = nil
     let change: (Int) -> Bool
     @State private var start: Int?
 
-    private var name: String { axis == .columns ? "列" : "行" }
+    private var name: String { barTitle ?? (axis == .columns ? "列" : "行") }
     private var key: String { axis == .columns ? "columns" : "rows" }
 
     private func button(_ symbol: String, _ label: String, id: String, to value: Int, disabled: Bool) -> some View {
         Button { _ = change(value) } label: {
             Image(systemName: symbol)
                 .font(.callout.weight(.semibold))
-                .frame(width: 34, height: 34)
+                .frame(width: barTitle == nil ? 34 : 36, height: barTitle == nil ? 34 : GlassRules.Size.minTap)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -575,7 +590,8 @@ struct GridSizeHandle: View {
     }
 
     var body: some View {
-        let layout = axis == .columns ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        let vertical = axis == .columns && barTitle == nil
+        let layout = vertical ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
         let plus = button("plus", "\(name)を増やす", id: "grid-\(key)-plus", to: count + 1, disabled: count >= range.upperBound)
         let minus = button("minus", "\(name)を減らす", id: "grid-\(key)-minus", to: count - 1, disabled: count <= range.lowerBound)
         let number = Text("\(count)")
@@ -584,10 +600,19 @@ struct GridSizeHandle: View {
             .rotationEffect(.degrees(iconAngle))
             .accessibilityLabel("\(name)の数 \(count)")
         layout {
-            if axis == .columns {
+            if vertical {
                 plus
                 number
                 minus
+            } else if let barTitle {
+                minus
+                Text("\(barTitle) \(count)")
+                    .font(.subheadline.monospacedDigit().weight(.semibold))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .frame(minWidth: 38)
+                    .accessibilityLabel("\(name)の数 \(count)")
+                plus
             } else {
                 minus
                 number
@@ -598,12 +623,94 @@ struct GridSizeHandle: View {
         // 取っ手を引っぱる: 1 マス分ごとに 1 つ増減（列は右、行は下へ引くと増える）
         .gesture(DragGesture(minimumDistance: 6).onChanged { v in
             if start == nil { start = count }
-            let distance = axis == .columns ? v.translation.width : v.translation.height
+            let distance = axis == .columns || barTitle != nil ? v.translation.width : v.translation.height
             let target = min(max((start ?? count) + Int((distance / max(pitch, 1)).rounded()), range.lowerBound),
                              range.upperBound)
             if target != count { _ = change(target) }
         }.onEnded { _ in start = nil })
         .accessibilityElement(children: .contain)
+    }
+}
+
+extension BoardStore {
+    /// 今のページの行と列を変え、触覚で知らせる。アイコンが収まらないときは変えずに false
+    func resizeGrid(to new: GridLayout, reduceMotion: Bool) -> Bool {
+        var ok = false
+        withAnimation(GlassRules.Motion.snappy(reduceMotion: reduceMotion)) { ok = applyLayout(new) }
+        if ok {
+            UISelectionFeedbackGenerator().selectionChanged()
+        } else {
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+        }
+        return ok
+    }
+}
+
+/// iPad の小さなウィンドウの編集で、下の帯に出す列と行の操作（ユーザーの指摘: グリッドに重なる取っ手は操作しづらい）。
+/// 列・行の名前は、いま見えている向きのとおり（端末を横に持つと、キャンバスの行が見た目の列になる）
+struct GridSizeBar: View {
+    let orientation: BoardOrientation
+    /// 狭くて並べられないとき: 1 つのボタンにまとめ、メニューで増減する
+    var asMenu = false
+    @EnvironmentObject private var store: BoardStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var layout: GridLayout { store.board.layout(for: orientation, page: store.currentPage) }
+
+    private struct Entry: Identifiable {
+        let title: String
+        let axis: GridSizeHandle.Axis
+        var id: String { title }
+    }
+
+    /// 見た目の列 → 行の順に並べる
+    private var entries: [Entry] {
+        orientation == .landscape
+            ? [Entry(title: "列", axis: .rows), Entry(title: "行", axis: .columns)]
+            : [Entry(title: "列", axis: .columns), Entry(title: "行", axis: .rows)]
+    }
+
+    private func count(_ axis: GridSizeHandle.Axis) -> Int { axis == .columns ? layout.columns : layout.rows }
+    private func range(_ axis: GridSizeHandle.Axis) -> ClosedRange<Int> { axis == .columns ? Board.padColumns : Board.padRows }
+
+    private func change(_ axis: GridSizeHandle.Axis, to value: Int) -> Bool {
+        var new = layout
+        if axis == .columns { new.columns = value } else { new.rows = value }
+        return store.resizeGrid(to: new, reduceMotion: reduceMotion)
+    }
+
+    var body: some View {
+        if asMenu {
+            Menu {
+                ForEach(entries) { entry in
+                    let value = count(entry.axis)
+                    Section("\(entry.title) \(value)") {
+                        Button { _ = change(entry.axis, to: value + 1) } label: { Label("\(entry.title)を増やす", systemImage: "plus") }
+                            .disabled(value >= range(entry.axis).upperBound)
+                        Button { _ = change(entry.axis, to: value - 1) } label: { Label("\(entry.title)を減らす", systemImage: "minus") }
+                            .disabled(value <= range(entry.axis).lowerBound)
+                    }
+                }
+            } label: {
+                Text("\(count(entries[0].axis)) × \(count(entries[1].axis))")
+                    .font(.subheadline.monospacedDigit().weight(.semibold))
+                    .fixedSize()
+                    .padding(.horizontal, GlassRules.Spacing.m)
+                    .frame(minWidth: GlassRules.Size.minTap, minHeight: GlassRules.Size.minTap)
+            }
+            // 続けて増減できるよう、選んでもメニューを閉じない
+            .menuActionDismissBehavior(.disabled)
+            .glass(in: Capsule(), interactive: true)
+            .accessibilityLabel("列と行")
+            .accessibilityIdentifier("grid-size-menu")
+        } else {
+            HStack(spacing: GlassRules.Spacing.m) {
+                ForEach(entries) { entry in
+                    GridSizeHandle(axis: entry.axis, count: count(entry.axis), range: range(entry.axis), pitch: 44,
+                                   barTitle: entry.title) { change(entry.axis, to: $0) }
+                }
+            }
+        }
     }
 }
 

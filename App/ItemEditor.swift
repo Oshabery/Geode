@@ -101,7 +101,13 @@ struct ItemEditor: View {
                                     return
                                 }
                                 UIApplication.shared.open(url, options: [:]) { ok in
-                                    if !ok { note = "開けませんでした。スキームを確認してください。" }
+                                    guard !ok else { return }
+                                    Task { @MainActor in
+                                        // ホーム画面から開くときと同じく、公式のリンクがあれば試す
+                                        if let link = AppCatalog.fallbackLink(for: url.absoluteString),
+                                           await UIApplication.shared.open(link, options: [.universalLinksOnly: true]) { return }
+                                        note = "開けませんでした。スキームを確認してください。"
+                                    }
                                 }
                             } else {
                                 note = "URL が正しくありません。"

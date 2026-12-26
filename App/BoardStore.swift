@@ -71,22 +71,14 @@ final class BoardStore: ObservableObject {
     }
 
     /// 辞書のスキームを直す前に置いたアイコンの URL を、一度だけ直す。変えたら true。
-    /// 一度だけなのは、利用者があとから自分で URL を変えたときに書き戻さないため（済みの印は 1 件ずつ付ける）
-    private static let savedSchemeFixes: [(key: String, old: String, new: String)] = [
-        // 日本版のスキームに直す（どちらもユーザーの指定）
-        ("fixedArknightsJPScheme", "arknights://", "arknightsjp://"),
-        ("fixedEndfieldJPScheme", "endfield://", "endfieldjp://"),
-    ]
-
+    /// アークナイツ: arknights:// → 日本版の arknightsjp://（ユーザーの指定）。
+    /// 一度だけなのは、利用者があとから自分で URL を変えたときに書き戻さないため
     static func fixSavedSchemes(_ board: inout Board, defaults: UserDefaults) -> Bool {
+        let key = "fixedArknightsJPScheme"
         // 盤面が空のとき（まだ何も置いていない・読めなかった）は、済みにしない
-        guard !board.topLevelItems.isEmpty else { return false }
-        var changed = false
-        for fix in savedSchemeFixes where !defaults.bool(forKey: fix.key) {
-            defaults.set(true, forKey: fix.key)
-            if board.replaceURL(fix.old, with: fix.new) { changed = true }
-        }
-        return changed
+        guard !defaults.bool(forKey: key), !board.topLevelItems.isEmpty else { return false }
+        defaults.set(true, forKey: key)
+        return board.replaceURL("arknights://", with: "arknightsjp://")
     }
 
     // MARK: スイッチ

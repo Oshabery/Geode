@@ -141,7 +141,8 @@ struct SettingsView: View {
             NavigationLink {
                 SizeSettingsPage(message: $message)
             } label: {
-                LabeledContent("サイズと余白", value: "\(layout.columns) × \(layout.rows) ・ \(Int((iconScale * 100).rounded()))%")
+                // 見た目の列 × 行（端末を横に持つと、共通のグリッドの行が見た目の列になる）
+                LabeledContent("サイズと余白", value: "\(orientation == .landscape ? layout.rows : layout.columns) × \(orientation == .landscape ? layout.columns : layout.rows) ・ \(Int((iconScale * 100).rounded()))%")
             }
             NavigationLink {
                 LabelGridSettingsPage()
@@ -566,6 +567,8 @@ struct SizeSettingsPage: View {
     private var pageLayout: GridLayout { store.board.layout(for: .portrait, page: store.currentPage) }
 
     /// 行・列は変更のたびに即反映（今のページだけ）。収まらなければ元のままにして知らせる（iPad の縦と横で共通）
+    private var turned: Bool { isPad && CanvasOrientation.shared.isLandscape }
+
     private func layoutBinding(_ keyPath: WritableKeyPath<GridLayout, Int>) -> Binding<Int> {
         Binding(
             get: { pageLayout[keyPath: keyPath] },
@@ -595,9 +598,10 @@ struct SizeSettingsPage: View {
     var body: some View {
         Form {
             Section {
-                Stepper("列: \(pageLayout.columns)", value: layoutBinding(\.columns),
+                // 端末を横に持っている間は、共通のグリッドの行が見た目の列になるので、名前を見た目に合わせる
+                Stepper("\(turned ? "行" : "列"): \(pageLayout.columns)", value: layoutBinding(\.columns),
                         in: isPad ? Board.padColumns : Board.phoneColumns)
-                Stepper("行: \(pageLayout.rows)", value: layoutBinding(\.rows),
+                Stepper("\(turned ? "列" : "行"): \(pageLayout.rows)", value: layoutBinding(\.rows),
                         in: isPad ? Board.padRows : Board.phoneRows)
             } header: {
                 Text(store.board.pageCount > 1 ? "列と行（\(store.currentPage + 1) ページ目）" : "列と行")

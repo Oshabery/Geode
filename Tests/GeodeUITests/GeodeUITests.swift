@@ -258,6 +258,7 @@ final class GeodeUITests: XCTestCase {
             ("620x340", "6x4", .portrait), ("320x320", "3x4", .portrait),
             ("480x640", "6x8", .portrait), ("700x560", "6x8", .portrait),
             ("700x500", "6x5", .landscapeLeft), ("420x560", "4x6", .landscapeLeft),
+            ("367x676", "4x6", .landscapeLeft), // ユーザーの実機のスクリーンショットと同じ形（端末は横、ウィンドウは縦長）
         ]
         for (size, grid, orientation) in cases {
             let app = launch(["-GeodeSampleBoard", "-GeodeSamplePages", "-GeodeWindow", size, "-GeodeGrid", grid])
@@ -277,6 +278,16 @@ final class GeodeUITests: XCTestCase {
             sleep(1)
             capture(app, "\(name)-edit")
             problems += overlaps(app).map { "\(name): \($0)" }
+            // 列と行の操作は、幅があればボタン、狭ければメニューで必ず出す
+            let plus = app.buttons["grid-columns-plus"]
+            XCTAssertTrue(plus.exists || app.buttons["grid-size-menu"].exists, "\(name): 列と行の操作が無い")
+            if grid == "3x6", plus.exists {
+                XCTAssertFalse(app.buttons["empty-slot-23"].exists)
+                plus.tap()
+                XCTAssertTrue(app.buttons["empty-slot-23"].waitForExistence(timeout: 5), "4 列で 24 マスになる")
+                app.buttons["grid-columns-minus"].tap()
+                sleep(1)
+            }
             // トレイを開いたところも撮る
             tray.tap()
             sleep(1)
