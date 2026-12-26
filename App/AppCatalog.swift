@@ -62,8 +62,8 @@ enum AppCatalog {
         .init(name: "Notion", scheme: "notion://", bundleId: "notion.id", symbol: "doc.text"),
         .init(name: "ChatGPT", scheme: "chatgpt://", bundleId: "com.openai.chat", symbol: "sparkles"),
         .init(name: "Claude", scheme: "claude://", bundleId: "com.anthropic.claude", symbol: "sparkle"),
-        // Mac 版の本体を調べた記録にあるスキーム（iPhone / iPad では未確認）。link は claude.ai の公式の設定にある
-        .init(name: "Claude Duet", scheme: "aibo://", bundleId: "com.anthropic.aibo", symbol: "bubble.left.and.bubble.right", link: "https://claude.ai/messages"),
+        // link は claude.ai の公式の設定にある
+        .init(name: "Claude Duet", scheme: "aibo://", bundleId: "com.anthropic.aibo", symbol: "bubble.left.and.bubble.right", confirmed: true, link: "https://claude.ai/messages"),
         .init(name: "Netflix", scheme: "nflx://", bundleId: "com.netflix.Netflix", symbol: "tv"),
         .init(name: "Zoom", scheme: "zoomus://", bundleId: "us.zoom.videomeetings", symbol: "video"),
         .init(name: "Teams", scheme: "msteams://", bundleId: "com.microsoft.skype.teams", symbol: "person.3"),

@@ -159,6 +159,10 @@ struct CompactStripView: View {
     @State private var shownPage: Int?
     /// 先頭から引っぱって前のページへ戻ったとき: 前のページの最後のアプリから見せる
     @State private var enterAtEnd = false
+    /// 横のスワイプのずれ（指を動かすたびに全体を描き直さないよう、ここでは購読しない）
+    @State private var drag = StripDrag()
+    /// スワイプで切り替えようとしている側（次のページ = 1、前のページ = -1）。ページの出入りの向きに使う
+    @State private var dragSide = 0
 
     private var pageSlots: [Int: LaunchItem] { store.board.slots(for: orientation, page: store.currentPage) }
 
@@ -171,13 +175,14 @@ struct CompactStripView: View {
 
     var body: some View {
         GeometryReader { geo in
-            // ページが変わると、並びごと入れ替えて（id）、次のページは右（縦のスクロールでは下）から、前のページは左（上）から入ってくる
+            // ページが変わると、並びごと入れ替えて（id）、次のページは右から、前のページは左から入ってくる（ページの点と同じ向き）
             ZStack(alignment: .topLeading) {
                 strip(size: geo.size)
                     // 並べ方が変わったときも作り直す（スクロールの向きが変わるため）
                     .id("\(store.currentPage)-\(line)-\(wide)")
                     .transition(pageTransition)
             }
+            .modifier(StripDragOffset(drag: drag))
         }
         .clipped()
         .onAppear {
@@ -188,6 +193,7 @@ struct CompactStripView: View {
         .onChange(of: store.currentPage) { _, page in
             openGroupID = nil
             shownPage = page
+            dragSide = 0
         }
         .onChange(of: orientation) { _, _ in openGroupID = nil }
     }
@@ -195,20 +201,25 @@ struct CompactStripView: View {
     /// 横にスクロールするか（スライド・横長のとき）。ほかは縦
     private var horizontal: Bool { line && wide }
 
-    /// 新しいページの入り方（スクロールの向きに合わせる）。並べ方の切り替え・減らす設定ではフェードだけ
+    /// 新しいページの入り方（いつも横から）。並べ方の切り替え・減らす設定ではフェードだけ。
+    /// スワイプで切り替えたときは、前のページも指を動かした向きへ抜ける
     private var pageTransition: AnyTransition {
-        let distance = 90 * CGFloat((store.currentPage - (shownPage ?? store.currentPage)).signum())
-        guard !reduceMotion, distance != 0 else { return .opacity }
-        return .asymmetric(insertion: .offset(x: horizontal ? distance : 0, y: horizontal ? 0 : distance)
-                                .combined(with: .opacity),
-                           removal: .opacity)
+        let side = dragSide != 0 ? dragSide : (store.currentPage - (shownPage ?? store.currentPage)).signum()
+        let distance = 90 * CGFloat(side)
+        guard !reduceMotion, side != 0 else { return .opacity }
+        return .asymmetric(insertion: .offset(x: distance).combined(with: .opacity),
+                           removal: dragSide != 0 ? .offset(x: -distance).combined(with: .opacity) : .opacity)
     }
 
-    /// 最後のアプリの先まで引っぱった（side = 1）/ 先頭より手前へ引っぱった（-1）: 隣のページへ
+    /// 隣のページへ（次 = 1、前 = -1）。横にスクロールする並べ方では、最後のアプリの先（先頭の手前）まで引っぱったとき、
+    /// 縦にスクロールする並べ方では、横にスワイプしたときに呼ばれる
     private func turnPage(_ side: Int, from page: Int) {
-        guard page == store.currentPage, openGroupID == nil else { return }
-        enterAtEnd = side < 0
-        withAnimation(GlassRules.Motion.fluid(reduceMotion: reduceMotion)) { _ = store.showPage(page + side) }
+        withAnimation(GlassRules.Motion.fluid(reduceMotion: reduceMotion)) {
+            drag.offset = 0
+            guard page == store.currentPage, openGroupID == nil else { return }
+            enterAtEnd = horizontal && side < 0
+            _ = store.showPage(page + side)
+        }
     }
 
     /// 並び全体の ID（最後までスクロールするときに使う）
@@ -252,7 +263,9 @@ struct CompactStripView: View {
                 .background {
                     StripPagePull(vertical: !horizontal, canTurn: { side in
                         openGroupID == nil && (0..<store.board.pageCount).contains(page + side)
-                    }, onTurn: { turnPage($0, from: page) })
+                    }, onTurn: { turnPage($0, from: page) }, drag: drag, onSide: { side in
+                        if dragSide != side { dragSide = side }
+                    })
                 }
                 .animation(GlassRules.Motion.fluid(reduceMotion: reduceMotion), value: openGroupID)
                 .id(Self.contentID)
@@ -284,6 +297,8 @@ struct CompactStripView: View {
 
     private func tile(_ item: LaunchItem, size: CGFloat, labels: Bool) -> some View {
         Button {
+            // 横のスワイプで指を離した場所のアイコンは押さない
+            guard !drag.swallowsTap else { return }
             if item.kind == .group {
                 openGroupID = item.id
                 openHaptic.impactOccurred(intensity: 1.0)
@@ -338,9 +353,27 @@ struct CompactStripView: View {
     }
 }
 
-// MARK: - 端まで送ったらページを切り替える
+// MARK: - 指を横に動かしてページを切り替える
 
-/// スライドで選ぶ表示で、アプリを端まで送ったあと、さらに引っぱったら隣のページへ（ユーザーの指定）
+/// 縦にスクロールする並べ方で、横のスワイプに付いて動くずれ（pt）
+@MainActor
+final class StripDrag: ObservableObject {
+    @Published var offset: CGFloat = 0
+    /// スワイプの最中か
+    var active = false
+    /// 最後に指が動いた時刻
+    var lastMove: TimeInterval = 0
+    /// スワイプの最中と直後は、アイコンを押したことにしない
+    var swallowsTap: Bool { active || ProcessInfo.processInfo.systemUptime - lastMove < 0.25 }
+}
+
+/// ずれだけを購読する（並び全体は描き直さない）
+private struct StripDragOffset: ViewModifier {
+    @ObservedObject var drag: StripDrag
+    func body(content: Content) -> some View { content.offset(x: drag.offset) }
+}
+
+/// 横にスクロールする並べ方で、アプリを端まで送ったあと、さらに引っぱったら隣のページへ（ユーザーの指定）
 enum CompactPager {
     /// 端を越えてこれだけ引っぱって離すと切り替える（pt。ゴムのように縮んだあとの量で、指の動きはこの約 2 倍）
     static let pull: CGFloat = 36
@@ -361,13 +394,19 @@ enum CompactPager {
     }
 }
 
-/// 並びの UIScrollView の指の動きを読み、端を越えて引っぱって離したときに知らせる。
-/// SwiftUI では「離した」ことが iOS 18 以降でしか分からないので、UIKit で読む（スクロール自体は変えない）
+/// 並びの UIScrollView の指の動きを読んで、ページの切り替えを知らせる。ページはいつも指を横に動かして変える（ユーザーの指定）。
+/// - 横にスクロールする並べ方: 端を越えて引っぱって離したとき（スクロール自体は変えない）
+/// - 縦にスクロールする並べ方: 横にスワイプしたとき（上下に動かしたときは、いままでどおりスクロールするだけ）
+/// SwiftUI では「離した」ことが iOS 18 以降でしか分からないので、UIKit で読む
 private struct StripPagePull: UIViewRepresentable {
     /// 縦のスクロールか（false なら横）
     let vertical: Bool
     let canTurn: (Int) -> Bool
     let onTurn: (Int) -> Void
+    /// 横のスワイプのずれ（縦のスクロールのときだけ使う）
+    let drag: StripDrag
+    /// 横のスワイプで切り替わる側が変わった（切り替えられない側・終わったときは 0）
+    let onSide: (Int) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -392,13 +431,20 @@ private struct StripPagePull: UIViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject {
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var parent: StripPagePull
         private weak var scroll: UIScrollView?
         private var began: CGFloat = 0
         /// いま離すと切り替わる側（変わったときに触覚で知らせる）
         private var armed: Int?
         private let haptic = UISelectionFeedbackGenerator()
+        /// 縦のスクロールのときの、横のスワイプ
+        private lazy var swipe: UIPanGestureRecognizer = {
+            let recognizer = UIPanGestureRecognizer(target: self, action: #selector(swiped(_:)))
+            recognizer.maximumNumberOfTouches = 1
+            recognizer.delegate = self
+            return recognizer
+        }()
 
         init(_ parent: StripPagePull) { self.parent = parent }
 
@@ -407,28 +453,39 @@ private struct StripPagePull: UIViewRepresentable {
             var next = view.superview
             while let current = next, !(current is UIScrollView) { next = current.superview }
             guard let scroll = next as? UIScrollView else { return }
-            // アプリが少なくて全部見えているときも、引っぱってページを切り替えられるようにする
-            if parent.vertical { scroll.alwaysBounceVertical = true } else { scroll.alwaysBounceHorizontal = true }
-            scroll.panGestureRecognizer.addTarget(self, action: #selector(pan(_:)))
+            if parent.vertical {
+                scroll.addGestureRecognizer(swipe)
+            } else {
+                // アプリが少なくて全部見えているときも、引っぱってページを切り替えられるようにする
+                scroll.alwaysBounceHorizontal = true
+                scroll.panGestureRecognizer.addTarget(self, action: #selector(pan(_:)))
+            }
             self.scroll = scroll
         }
 
         func detach() {
-            scroll?.panGestureRecognizer.removeTarget(self, action: #selector(pan(_:)))
-            scroll = nil
+            guard let scroll else { return }
+            if parent.vertical {
+                scroll.removeGestureRecognizer(swipe)
+                // スワイプの途中で並べ方やウィンドウが変わったとき、ずれたまま残さない
+                let drag = parent.drag
+                if drag.active {
+                    drag.active = false
+                    DispatchQueue.main.async { drag.offset = 0 }
+                }
+            } else {
+                scroll.panGestureRecognizer.removeTarget(self, action: #selector(pan(_:)))
+            }
+            self.scroll = nil
         }
 
-        /// スクロールの向きの位置
-        private func position(in scroll: UIScrollView) -> CGFloat {
-            parent.vertical ? scroll.contentOffset.y : scroll.contentOffset.x
-        }
+        // MARK: 横のスクロール: 端を越えて引っぱる
 
         private func side(in scroll: UIScrollView, velocity: CGFloat) -> Int? {
             let inset = scroll.adjustedContentInset
-            let start = parent.vertical ? -inset.top : -inset.left
-            let end = max(start, parent.vertical ? scroll.contentSize.height + inset.bottom - scroll.bounds.height
-                                                 : scroll.contentSize.width + inset.right - scroll.bounds.width)
-            guard let side = CompactPager.side(offset: position(in: scroll), start: start, end: end,
+            let start = -inset.left
+            let end = max(start, scroll.contentSize.width + inset.right - scroll.bounds.width)
+            guard let side = CompactPager.side(offset: scroll.contentOffset.x, start: start, end: end,
                                                velocity: velocity, began: began),
                   parent.canTurn(side) else { return nil }
             return side
@@ -438,20 +495,71 @@ private struct StripPagePull: UIViewRepresentable {
             guard let scroll else { return }
             switch recognizer.state {
             case .began:
-                began = position(in: scroll)
+                began = scroll.contentOffset.x
                 armed = nil
                 haptic.prepare()
             case .changed:
-                let now = side(in: scroll, velocity: 0)
-                if let now, now != armed { haptic.selectionChanged() }
-                armed = now
+                arm(side(in: scroll, velocity: 0))
             case .ended:
                 armed = nil
-                let speed = recognizer.velocity(in: scroll)
-                if let side = side(in: scroll, velocity: parent.vertical ? speed.y : speed.x) { parent.onTurn(side) }
+                if let side = side(in: scroll, velocity: recognizer.velocity(in: scroll).x) { parent.onTurn(side) }
             default:
                 armed = nil
             }
+        }
+
+        private func arm(_ side: Int?) {
+            if let side, side != armed { haptic.selectionChanged() }
+            armed = side
+        }
+
+        // MARK: 縦のスクロール: 横にスワイプする
+
+        @objc private func swiped(_ recognizer: UIPanGestureRecognizer) {
+            guard let scroll else { return }
+            // 並び自体が指に付いて動くので、動かないウィンドウの座標で測る
+            let x = recognizer.translation(in: scroll.window).x
+            let speed = recognizer.velocity(in: scroll.window).x
+            let side = x < 0 ? 1 : -1
+            let can = parent.canTurn(side)
+            func commits(_ velocity: CGFloat) -> Bool {
+                can && PageSwipe.shouldCommit(offset: x, velocity: velocity, side: side, pageWidth: scroll.bounds.width)
+            }
+            parent.drag.lastMove = ProcessInfo.processInfo.systemUptime
+            switch recognizer.state {
+            case .began, .changed:
+                if recognizer.state == .began {
+                    parent.drag.active = true
+                    armed = nil
+                    haptic.prepare()
+                }
+                parent.onSide(can ? side : 0)
+                // 隣のページが無い側へは、ゴムのように少しだけ動く
+                parent.drag.offset = can ? x : x * PageSwipe.rubberBand
+                arm(commits(0) ? side : nil)
+            case .ended where commits(speed):
+                parent.drag.active = false
+                armed = nil
+                parent.onTurn(side)
+            default:
+                parent.drag.active = false
+                armed = nil
+                parent.onSide(0)
+                withAnimation(PageSwipe.animation) { parent.drag.offset = 0 }
+            }
+        }
+
+        /// 横向きに動かし始めたときだけ、ページのスワイプにする（ページが 1 つ・グループの中では始めない）
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard recognizer === swipe else { return true }
+            let v = swipe.velocity(in: scroll?.window)
+            return abs(v.x) > abs(v.y) * 1.2 && (parent.canTurn(1) || parent.canTurn(-1))
+        }
+
+        /// スクロールは、横のスワイプではないと分かってから始める（同時に動かさない）
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            recognizer === swipe && other === scroll?.panGestureRecognizer
         }
     }
 }

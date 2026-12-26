@@ -68,10 +68,10 @@ targets:
           - nflx
           - endfield
           - soundquartz
-          - aibo
           - vox
           - leicafotos
           - slack
+          - zoomus
     entitlements:
       path: Config/App.entitlements
       properties:
