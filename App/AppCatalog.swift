@@ -14,7 +14,7 @@ struct CatalogApp: Identifiable, Hashable, Codable {
     var symbol: String = "app"
     var system = false               // 標準アプリ: 判定せず常に候補に出す
     // 下の 2 つは、以前の版で登録したユーザー辞書も読めるよう Optional のままにする
-    var confirmed: Bool? = nil       // 実機で開けたスキーム: 宣言（25 件の枠）を使わず、判定せず候補に出す
+    var confirmed: Bool? = nil       // 実機で開けたアプリ（スキームか link で）: 宣言（25 件の枠）を使わず、判定せず候補に出す
     var link: String? = nil          // スキームで開けなかったときに試す、アプリに結び付いた https のリンク（公式の設定にあるもの）
     var id: String { scheme.isEmpty ? "bundle:" + (bundleId ?? name) : scheme }
 }
@@ -80,10 +80,8 @@ enum AppCatalog {
         // アークナイツは日本版
         .init(name: "アークナイツ", scheme: "arknightsjp://", bundleId: "com.YoStarJP.Arknights", iconSearch: "アークナイツ", symbol: "gamecontroller", confirmed: true),
         .init(name: "ポケポケ", scheme: "pokemontcgp://", bundleId: "jp.pokemon.pokemontcgp", iconSearch: "Pokémon Trading Card Game Pocket", symbol: "rectangle.portrait.on.rectangle.portrait", confirmed: true),
-        // ↓ このスキームも推定値（未検証）
-        // エンドフィールド: endfield:// も endfieldjp:// も実機で開かなかった。開発元は公式サイトでも自社のアプリでも
-        // この link で開いている（スキームは使っていない）ので、link で開く
-        .init(name: "エンドフィールド", scheme: "endfield://", bundleId: "com.gryphline.endfield.ios", iconSearch: "アークナイツ：エンドフィールド", symbol: "gamecontroller", link: "https://endfield.gryphline.com/u-link/"),
+        // エンドフィールド: endfield:// も endfieldjp:// も実機で開かず、公式の link で開けた（scheme は辞書の目印で、開かない）
+        .init(name: "エンドフィールド", scheme: "endfield://", bundleId: "com.gryphline.endfield.ios", iconSearch: "アークナイツ：エンドフィールド", symbol: "gamecontroller", confirmed: true, link: "https://endfield.gryphline.com/u-link/"),
         .init(name: "Uber", scheme: "uber://", bundleId: "com.ubercab.UberClient", symbol: "car"),
         .init(name: "Twitch", scheme: "twitch://", bundleId: "tv.twitch", symbol: "play.tv"),
         .init(name: "Pinterest", scheme: "pinterest://", bundleId: "pinterest", symbol: "pin"),
@@ -103,11 +101,17 @@ enum AppCatalog {
     @MainActor
     static func installed() -> [CatalogApp] { all.filter(isInstalled) }
 
-    /// スキームで開けなかったときに試すリンク
+    /// スキームで開けなかったときに試すリンク。手で入れた URL の大文字・「://」の抜けは気にしない。
+    /// 後ろにパスなどが付いた URL は、アプリを開くだけのものではないので対象にしない
     static func fallbackLink(for urlString: String) -> URL? {
-        // endfieldjp:// は実機で試すために入れた形。そのまま置いてあっても開けるようにする
-        let scheme = urlString == "endfieldjp://" ? "endfield://" : urlString
-        return all.first { !$0.scheme.isEmpty && $0.scheme == scheme }?.link.flatMap { URL(string: $0) }
+        func name(_ s: String) -> String {
+            let s = s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return s.hasSuffix("://") ? String(s.dropLast(3)) : s.hasSuffix(":") ? String(s.dropLast()) : s
+        }
+        // endfieldjp は実機で試すために入れた形。そのまま置いてあっても開けるようにする
+        let scheme = name(urlString) == "endfieldjp" ? "endfield" : name(urlString)
+        guard !scheme.isEmpty else { return nil }
+        return all.first { name($0.scheme) == scheme }?.link.flatMap { URL(string: $0) }
     }
 
     static func scheme(forBundleId id: String) -> String? {

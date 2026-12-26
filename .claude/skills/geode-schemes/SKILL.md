@@ -45,7 +45,8 @@ description: アプリの URL スキームを調べて Geode の辞書に足し�
 
 ## スキームが無いアプリ
 
-- 開発元のサイトの `/.well-known/apple-app-site-association` にアプリの Bundle ID があれば、載っているパスの https のリンクで開けることがある。ただし `https` は `canOpenURL` がいつも true になるので**辞書には入れず**、ユーザーに URL 欄へ入れてもらう。スキームが別にあるアプリなら、辞書の `link` に書くと、スキームで開けないときに自動で試す（`BoardStore.launch`）
+- 開発元のサイトの `/.well-known/apple-app-site-association` にアプリの Bundle ID があれば、載っているパスの https のリンクで開けることがある。ただし `https` は `canOpenURL` がいつも true になるので**辞書には入れず**、ユーザーに URL 欄へ入れてもらう。辞書の `link` に書くと、スキームで開けないときに自動で試す（`BoardStore.launch`、編集画面の「テスト起動」も）。使えるスキームが無くても、`scheme` を目印として書けばよい（エンドフィールドがこの形。実機で開けた）
+- どのパスが「開くだけ」に使えるかは、公式サイトの HTML と JS の「アプリで開く」の行き先や、開発元のほかのアプリの設定（森空島の `iosDeeplink`）で分かることがある
 - それも無ければ、ショートカット App の「App を開く」を `shortcuts://run-shortcut?name=…` で呼ぶ
 
 ## 外す順（25 件を超えるとき）

@@ -22,9 +22,10 @@ final class AppCatalogTests: XCTestCase {
     func testFallbackLinkOnlyForAppsThatHaveOne() {
         XCTAssertEqual(AppCatalog.fallbackLink(for: "aibo://")?.absoluteString, "https://claude.ai/messages")
         // エンドフィールドはスキームでは開かず、公式のリンクで開く
-        for tried in ["endfield://", "endfieldjp://"] {
+        for tried in ["endfield://", "endfieldjp://", "EndfieldJP://", "endfieldjp:", "endfieldjp", " endfield:// "] {
             XCTAssertEqual(AppCatalog.fallbackLink(for: tried)?.absoluteString, "https://endfield.gryphline.com/u-link/")
         }
+        XCTAssertNil(AppCatalog.fallbackLink(for: "endfield://share/1"), "パス付きは対象にしない")
         XCTAssertNil(AppCatalog.fallbackLink(for: "line://"))
         XCTAssertNil(AppCatalog.fallbackLink(for: ""))
     }
