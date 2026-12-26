@@ -248,6 +248,58 @@ final class GeodeUITests: XCTestCase {
         app.buttons["編集を完了"].tap()
     }
 
+    /// iPad の小さなウィンドウの編集画面: 行・列の操作が、マス・×・ほかのボタンに重ならない（ユーザーの指摘）。
+    /// 重なりは最後にまとめて報告し、どの大きさの画面も撮る
+    func testPadSmallWindowEditing() throws {
+        XCUIDevice.shared.orientation = .portrait
+        var problems: [String] = []
+        let cases: [(String, UIDeviceOrientation)] = [
+            ("700x560", .portrait), ("480x640", .portrait), ("375x480", .portrait),
+            ("620x340", .portrait), ("320x320", .portrait), ("700x500", .landscapeLeft), ("420x560", .landscapeLeft),
+        ]
+        for (size, orientation) in cases {
+            let app = launch(["-GeodeSampleBoard", "-GeodeSamplePages", "-GeodeWindow", size, "-trayOpen", "NO"])
+            try padOnly(app)
+            if orientation != .portrait {
+                XCUIDevice.shared.orientation = orientation
+                waitForLandscapeWindow(app)
+            }
+            let name = "window-\(size)\(orientation == .portrait ? "" : "-landscape")"
+            capture(app, "\(name)-normal")
+            app.buttons["編集"].tap()
+            XCTAssertTrue(app.buttons["編集を完了"].waitForExistence(timeout: 5))
+            sleep(1)
+            capture(app, "\(name)-edit")
+            problems += overlaps(app).map { "\(name): \($0)" }
+            app.terminate()
+        }
+        problems.forEach { print("GEODE-OVERLAP \($0)") }
+        XCTAssertTrue(problems.isEmpty, "\(problems.count) か所で重なっている")
+    }
+
+    /// 編集画面の操作（行・列、トレイ、上のボタン）が、マス・×・お互いに 1pt より大きく重なっているもの
+    private func overlaps(_ app: XCUIApplication) -> [String] {
+        var controls: [(String, CGRect)] = [], tiles: [(String, CGRect)] = []
+        for button in app.buttons.allElementsBoundByIndex where button.exists {
+            let id = button.identifier.isEmpty ? button.label : button.identifier
+            if id.hasPrefix("empty-slot-") || id.hasSuffix("を削除") {
+                tiles.append((id, button.frame))
+            } else {
+                controls.append((id, button.frame))
+            }
+        }
+        func hits(_ a: CGRect, _ b: CGRect) -> Bool {
+            let common = a.intersection(b)
+            return !common.isNull && common.width > 1 && common.height > 1
+        }
+        var found: [String] = []
+        for (i, control) in controls.enumerated() {
+            for tile in tiles where hits(control.1, tile.1) { found.append("\(control.0) と \(tile.0)") }
+            for other in controls[(i + 1)...] where hits(control.1, other.1) { found.append("\(control.0) と \(other.0)") }
+        }
+        return found
+    }
+
     // MARK: iPad の回転
     // グリッドと背景は端末に対して動かさず、アイコンだけが持った向きに回る。上のボタンは持った向きの上の角へ移る。
     // iPad のシミュレータでは tools/test.sh が画面を録画する（build/ui-ipad.mp4）。回す直前に時刻を出力するので、録画と照らし合わせる

@@ -72,6 +72,12 @@ case "${MODE}" in
   *) echo "使い方: $0 [unit|ui|all|build]"; exit 2 ;;
 esac
 
+# 一部の UI テストだけを動かす（空白区切り。例: GEODE_ONLY_TESTS=testPadSmallWindowEditing）
+if [ "${MODE}" = ui ] && [ -n "${GEODE_ONLY_TESTS:-}" ]; then
+  ONLY=()
+  for t in ${GEODE_ONLY_TESTS}; do ONLY+=("-only-testing:GeodeUITests/GeodeUITests/$t"); done
+fi
+
 RESULT="build/${NAME}.xcresult"
 rm -rf "$RESULT"
 
@@ -106,7 +112,7 @@ if [ -n "$REC_PID" ]; then
 fi
 
 # 要点だけ表示する（全文は build/<mode>.log）
-grep -E "error:|Test Case .*(passed|failed|skipped)|Executed [0-9]+ test|\*\* (BUILD|TEST) (SUCCEEDED|FAILED) \*\*|GEODE-ROTATE|横: ウィンドウ" "build/${NAME}.log" || true
+grep -E "error:|Test Case .*(passed|failed|skipped)|Executed [0-9]+ test|\*\* (BUILD|TEST) (SUCCEEDED|FAILED) \*\*|GEODE-ROTATE|GEODE-OVERLAP|横: ウィンドウ" "build/${NAME}.log" || true
 
 # 失敗したときは、原因を追えるようにログの末尾と使えるシミュレータを表示する
 # （CI ではログファイルを開けないため、ここに出さないと詳細が分からない）

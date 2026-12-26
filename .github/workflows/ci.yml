@@ -6,6 +6,11 @@ on:
     # 作業ブランチ（claude/…）への push でもビルドとテストを確認する
     branches: [main, 'claude/**']
   workflow_dispatch:
+    inputs:
+      ipad_tests:
+        description: iPad の UI テストを絞る（テスト名を空白区切り。空なら iPhone と iPad のすべて）
+        required: false
+        default: ''
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -62,11 +67,15 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Run UI tests
+        if: inputs.ipad_tests == ''
         run: ./tools/test.sh ui
       # iPad: 画面を縦に固定したまま中身だけが回るかを確かめる（iPhone の結果に関係なく実行する）
       - name: Run UI tests (iPad)
         if: success() || failure()
-        run: GEODE_DEVICE=ipad ./tools/test.sh ui
+        env:
+          GEODE_DEVICE: ipad
+          GEODE_ONLY_TESTS: ${{ inputs.ipad_tests }}
+        run: ./tools/test.sh ui
       - name: Upload results and screenshots
         if: always()
         uses: actions/upload-artifact@v4
