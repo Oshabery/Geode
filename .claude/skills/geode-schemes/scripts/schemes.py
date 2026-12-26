@@ -23,7 +23,7 @@ NOISE = re.compile(r"^(fb\d+|com\.googleusercontent\.|twitterkit-|wx[0-9a-f]{16}
 def catalog():
     text = (ROOT / "App/AppCatalog.swift").read_text(encoding="utf-8")
     rows = re.findall(r'\.init\(name: "([^"]+)", scheme: "([^"]*)"(.*)\),?\s*$', text, re.M)
-    return [(n, s.split(":")[0], "system: true" in rest) for n, s, rest in rows]
+    return [(n, s.split(":")[0], "system: true" in rest, "confirmed: true" in rest) for n, s, rest in rows]
 
 
 def declared():
@@ -34,22 +34,26 @@ def declared():
 
 def check():
     apps, names = catalog(), declared()
-    third = {s: n for n, s, system in apps if not system and s}
+    third = {s: n for n, s, system, _ in apps if not system and s}
+    confirmed = {s for _, s, _, ok in apps if ok}
     errors = []
     if not apps or not names:
         errors.append("辞書か宣言を読み取れません（書き方が変わった？）")
     if len(names) > LIMIT:
         errors.append(f"宣言が {len(names)} 件あります（上限 {LIMIT} 件）")
     errors += [f"宣言が重複: {s}" for s in sorted({s for s in names if names.count(s) > 1})]
-    schemes = [s for _, s, _ in apps if s]
+    schemes = [s for _, s, _, _ in apps if s]
     errors += [f"辞書のスキームが重複: {s}" for s in sorted({s for s in schemes if schemes.count(s) > 1})]
     errors += [f"宣言だけにあり辞書に無い: {s}" for s in names if s not in third]
     errors += [f"スキームに使えない文字: {s}" for s in schemes if not re.fullmatch(r"[A-Za-z][A-Za-z0-9+.-]*", s)]
     print(f"宣言 {len(names)} / {LIMIT} 件、辞書のサードパーティ {len(third)} 件")
-    rest = [f"{n}（{s}）" for s, n in third.items() if s not in names]
+    print("実機で開けた（宣言なしで一覧に出る）: " + "、".join(third[s] for s in third if s in confirmed))
+    if waste := [third[s] for s in names if s in confirmed and s in third]:
+        print("枠を空けられる（実機で開けたのに宣言している）: " + "、".join(waste))
+    rest = [f"{n}（{s}）" for s, n in third.items() if s not in names and s not in confirmed]
     if rest:
         print("宣言していない（自動では見つからないが、選べば開ける）: " + "、".join(rest))
-    if blank := [n for n, s, _ in apps if not s]:
+    if blank := [n for n, s, _, _ in apps if not s]:
         print("スキーム未登録: " + "、".join(blank))
     for e in errors:
         print("× " + e)

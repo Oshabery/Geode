@@ -34,7 +34,7 @@ xcodebuild -project Geode.xcodeproj -scheme Geode -destination 'generic/platform
 
 このコードは当初、Swift ツールチェーンの無い環境で、ビルドせずに書かれた。ユーザーが Xcode でビルドと実機確認を行い、動作は確認済みだが、次は未検証のまま残っている。
 
-- `App/AppCatalog.swift` の URL スキームと Bundle ID は記憶ベース。特に Leica FOTOS、VOX、エンドフィールドのスキームは推定値。アークナイツ（`arknightsjp`）とポケポケ（`pokemontcgp`）は第三者の記録だけで、実機では未確認。Galplay はスキームが分からず空にしてある。調べた証拠はスキル `geode-schemes` の `ledger.md`
+- `App/AppCatalog.swift` の URL スキームと Bundle ID は記憶ベース。特に Leica FOTOS、VOX、エンドフィールドのスキームは推定値。Claude Duet（`aibo`）は Mac 版の記録だけで、iPhone / iPad では未確認。実機で開けたもの（アークナイツ、ポケポケ、LINE、YouTube）は辞書に `confirmed: true` を付けてある。Galplay はスキームが分からず空にしてある。調べた証拠はスキル `geode-schemes` の `ledger.md`
 - `tools/import_installed_apps.py` は `xcrun devicectl` の JSON 出力形式を記憶で書いており、実行確認していない
 - ウィジェット（`Widget/LaunchWidget.swift`）の実機での見た目と動作
 - 本体の操作（`App/SystemActions.swift`）: ショートカット App のアクション名（日本語）と消音モードのアクションの有無は記憶ベース。ショートカット経由のライトが点いたままになるか。Geode で上げた画面の明るさが Geode を離れても保たれるか。ミュージックの操作で許可を求められるか、再生状態の通知が届くか

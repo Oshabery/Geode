@@ -72,7 +72,7 @@ final class CatalogStore: ObservableObject {
     }
 
     private func isOnDevice(_ app: CatalogApp) -> Bool {
-        if app.system || isUserApp(app) { return true }
+        if app.system || app.confirmed == true || isUserApp(app) { return true }
         if let id = app.bundleId, deviceBundleIds.contains(id) { return true }
         if let cached = canOpenCache[app.scheme] { return cached }
         let ok = URL(string: app.scheme).map { UIApplication.shared.canOpenURL($0) } ?? false

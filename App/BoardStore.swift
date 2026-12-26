@@ -172,6 +172,9 @@ final class BoardStore: ObservableObject {
             if !ok {
                 Task { @MainActor in
                     self?.pendingToggleID = nil
+                    // アプリに結び付いた公式のリンクがあれば試す（アプリで開けるときだけ。Safari では開かない）
+                    if let link = AppCatalog.fallbackLink(for: raw),
+                       await UIApplication.shared.open(link, options: [.universalLinksOnly: true]) { return }
                     self?.errorMessage = "「\(item.name)」を開けませんでした。\nアプリが未インストールか、URL スキームが違う可能性があります。\n\(raw)"
                 }
             }

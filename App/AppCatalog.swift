@@ -13,6 +13,9 @@ struct CatalogApp: Identifiable, Hashable, Codable {
     var iconSearch: String? = nil    // bundleId が不明なとき、この語で App Store 検索してアイコンを取る
     var symbol: String = "app"
     var system = false               // 標準アプリ: 判定せず常に候補に出す
+    // 下の 2 つは、以前の版で登録したユーザー辞書も読めるよう Optional のままにする
+    var confirmed: Bool? = nil       // 実機で開けたスキーム: 宣言（25 件の枠）を使わず、判定せず候補に出す
+    var link: String? = nil          // スキームで開けなかったときに試す、アプリに結び付いた https のリンク（公式の設定にあるもの）
     var id: String { scheme.isEmpty ? "bundle:" + (bundleId ?? name) : scheme }
 }
 
@@ -38,12 +41,12 @@ enum AppCatalog {
         .init(name: "Watch", scheme: "itms-watchs://", bundleId: "com.apple.Bridge", symbol: "applewatch", system: true),
         // --- サードパーティ（canOpenURL で検出） ---
         .init(name: "Apple Store", scheme: "applestore://", bundleId: "com.apple.store.Jolly", symbol: "bag"),
-        .init(name: "LINE", scheme: "line://", bundleId: "jp.naver.line", symbol: "bubble.left"),
+        .init(name: "LINE", scheme: "line://", bundleId: "jp.naver.line", symbol: "bubble.left", confirmed: true),
         .init(name: "X (Twitter)", scheme: "twitter://", bundleId: "com.atebits.Tweetie2", symbol: "bird"),
         .init(name: "Instagram", scheme: "instagram://", bundleId: "com.burbn.instagram", symbol: "camera.aperture"),
         .init(name: "Facebook", scheme: "fb://", bundleId: "com.facebook.Facebook", symbol: "person.2"),
         .init(name: "Threads", scheme: "barcelona://", bundleId: "com.burbn.barcelona", symbol: "at"),
-        .init(name: "YouTube", scheme: "youtube://", bundleId: "com.google.ios.youtube", symbol: "play.rectangle"),
+        .init(name: "YouTube", scheme: "youtube://", bundleId: "com.google.ios.youtube", symbol: "play.rectangle", confirmed: true),
         .init(name: "Google Maps", scheme: "comgooglemaps://", bundleId: "com.google.Maps", symbol: "mappin.and.ellipse"),
         .init(name: "Google Drive", scheme: "googledrive://", bundleId: "com.google.Drive", symbol: "externaldrive"),
         .init(name: "Gmail", scheme: "googlegmail://", bundleId: "com.google.Gmail", symbol: "envelope"),
@@ -59,6 +62,8 @@ enum AppCatalog {
         .init(name: "Notion", scheme: "notion://", bundleId: "notion.id", symbol: "doc.text"),
         .init(name: "ChatGPT", scheme: "chatgpt://", bundleId: "com.openai.chat", symbol: "sparkles"),
         .init(name: "Claude", scheme: "claude://", bundleId: "com.anthropic.claude", symbol: "sparkle"),
+        // Mac 版の本体を調べた記録にあるスキーム（iPhone / iPad では未確認）。link は claude.ai の公式の設定にある
+        .init(name: "Claude Duet", scheme: "aibo://", bundleId: "com.anthropic.aibo", symbol: "bubble.left.and.bubble.right", link: "https://claude.ai/messages"),
         .init(name: "Netflix", scheme: "nflx://", bundleId: "com.netflix.Netflix", symbol: "tv"),
         .init(name: "Zoom", scheme: "zoomus://", bundleId: "us.zoom.videomeetings", symbol: "video"),
         .init(name: "Teams", scheme: "msteams://", bundleId: "com.microsoft.skype.teams", symbol: "person.3"),
@@ -67,14 +72,14 @@ enum AppCatalog {
         .init(name: "Lightroom", scheme: "lightroom://", bundleId: "com.adobe.lrmobile", symbol: "camera.filters"),
         // ↓ 2 件のスキームは推定値（未検証）。開けない場合は URL 欄で修正する
         .init(name: "Leica FOTOS", scheme: "leicafotos://", iconSearch: "Leica FOTOS", symbol: "camera.circle"),
-        .init(name: "VOX Player", scheme: "vox://", bundleId: "com.coppertino.VoxMobile", iconSearch: "VOX Music Player", symbol: "speaker.wave.2.circle"),
+        .init(name: "VOX Player", scheme: "vox://", bundleId: "com.coppertino.VoxMobile", iconSearch: "VOX Music Player", symbol: "speaker.wave.2.circle", link: "https://vox.rocks/explore-in-vox"),
         // 作者のアプリ（App Store に無いのでアイコンはシンボルになる）
         .init(name: "Sound Quartz", scheme: "soundquartz://", bundleId: "com.oshabery.SoundQuartz", symbol: "music.quarternote.3"),
         // スキームが分からないもの（空 = 未登録）。分かったら書く
         .init(name: "Galplay", scheme: "", bundleId: "com.rengo.player", symbol: "book"),
-        // ↓ 2 件は第三者の記録にあるスキーム（実機では未確認）。アークナイツは日本版
-        .init(name: "アークナイツ", scheme: "arknightsjp://", bundleId: "com.YoStarJP.Arknights", iconSearch: "アークナイツ", symbol: "gamecontroller"),
-        .init(name: "ポケポケ", scheme: "pokemontcgp://", bundleId: "jp.pokemon.pokemontcgp", iconSearch: "Pokémon Trading Card Game Pocket", symbol: "rectangle.portrait.on.rectangle.portrait"),
+        // アークナイツは日本版
+        .init(name: "アークナイツ", scheme: "arknightsjp://", bundleId: "com.YoStarJP.Arknights", iconSearch: "アークナイツ", symbol: "gamecontroller", confirmed: true),
+        .init(name: "ポケポケ", scheme: "pokemontcgp://", bundleId: "jp.pokemon.pokemontcgp", iconSearch: "Pokémon Trading Card Game Pocket", symbol: "rectangle.portrait.on.rectangle.portrait", confirmed: true),
         // ↓ このスキームも推定値（未検証）
         .init(name: "エンドフィールド", scheme: "endfield://", bundleId: "com.gryphline.endfield.ios", iconSearch: "アークナイツ：エンドフィールド", symbol: "gamecontroller"),
         .init(name: "Uber", scheme: "uber://", bundleId: "com.ubercab.UberClient", symbol: "car"),
@@ -95,6 +100,11 @@ enum AppCatalog {
 
     @MainActor
     static func installed() -> [CatalogApp] { all.filter(isInstalled) }
+
+    /// スキームで開けなかったときに試すリンク
+    static func fallbackLink(for urlString: String) -> URL? {
+        all.first { !$0.scheme.isEmpty && $0.scheme == urlString }?.link.flatMap { URL(string: $0) }
+    }
 
     static func scheme(forBundleId id: String) -> String? {
         all.first { $0.bundleId == id }?.scheme

@@ -12,6 +12,19 @@ final class AppCatalogTests: XCTestCase {
         for scheme in declared { XCTAssertTrue(known.contains(scheme), "\(scheme) が辞書に無い") }
     }
 
+    /// 以前の版で登録したユーザー辞書（confirmed と link が無い）も読める
+    func testDecodesUserEntrySavedByOlderVersion() throws {
+        let json = #"[{"name":"A","scheme":"a://","symbol":"app","system":false}]"#
+        let apps = try JSONDecoder().decode([CatalogApp].self, from: Data(json.utf8))
+        XCTAssertEqual(apps, [CatalogApp(name: "A", scheme: "a://")])
+    }
+
+    func testFallbackLinkOnlyForAppsThatHaveOne() {
+        XCTAssertEqual(AppCatalog.fallbackLink(for: "aibo://")?.absoluteString, "https://claude.ai/messages")
+        XCTAssertNil(AppCatalog.fallbackLink(for: "line://"))
+        XCTAssertNil(AppCatalog.fallbackLink(for: ""))
+    }
+
     func testCatalogIdsAreUnique() {
         XCTAssertEqual(Set(AppCatalog.all.map(\.id)).count, AppCatalog.all.count)
         for app in AppCatalog.all where app.scheme.isEmpty { XCTAssertNotNil(app.bundleId, app.name) }
