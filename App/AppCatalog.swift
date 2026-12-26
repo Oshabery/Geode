@@ -80,8 +80,9 @@ enum AppCatalog {
         // アークナイツは日本版
         .init(name: "アークナイツ", scheme: "arknightsjp://", bundleId: "com.YoStarJP.Arknights", iconSearch: "アークナイツ", symbol: "gamecontroller", confirmed: true),
         .init(name: "ポケポケ", scheme: "pokemontcgp://", bundleId: "jp.pokemon.pokemontcgp", iconSearch: "Pokémon Trading Card Game Pocket", symbol: "rectangle.portrait.on.rectangle.portrait", confirmed: true),
-        // エンドフィールド: endfield:// も endfieldjp:// も実機で開かず、公式の link で開けた（scheme は辞書の目印で、開かない）
-        .init(name: "エンドフィールド", scheme: "endfield://", bundleId: "com.gryphline.endfield.ios", iconSearch: "アークナイツ：エンドフィールド", symbol: "gamecontroller", confirmed: true, link: "https://endfield.gryphline.com/u-link/"),
+        // エンドフィールド: 実機で開けたアイコンの URL は endfieldjp://（ユーザーの指定）。link が入る前の版では開かなかったので、
+        // 実際に開いているのは link の可能性が高い。link は外さない
+        .init(name: "エンドフィールド", scheme: "endfieldjp://", bundleId: "com.gryphline.endfield.ios", iconSearch: "アークナイツ：エンドフィールド", symbol: "gamecontroller", confirmed: true, link: "https://endfield.gryphline.com/u-link/"),
         .init(name: "Uber", scheme: "uber://", bundleId: "com.ubercab.UberClient", symbol: "car"),
         .init(name: "Twitch", scheme: "twitch://", bundleId: "tv.twitch", symbol: "play.tv"),
         .init(name: "Pinterest", scheme: "pinterest://", bundleId: "pinterest", symbol: "pin"),
@@ -108,8 +109,8 @@ enum AppCatalog {
             let s = s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             return s.hasSuffix("://") ? String(s.dropLast(3)) : s.hasSuffix(":") ? String(s.dropLast()) : s
         }
-        // endfieldjp は実機で試すために入れた形。そのまま置いてあっても開けるようにする
-        let scheme = name(urlString) == "endfieldjp" ? "endfield" : name(urlString)
+        // endfield は以前の辞書の形。そのまま置いてあっても開けるようにする
+        let scheme = name(urlString) == "endfield" ? "endfieldjp" : name(urlString)
         guard !scheme.isEmpty else { return nil }
         return all.first { name($0.scheme) == scheme }?.link.flatMap { URL(string: $0) }
     }
