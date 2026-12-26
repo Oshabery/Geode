@@ -404,7 +404,12 @@ enum GlowGlass {
         return 1 + 2 * (1 - sqrt(1 - d * d)) * bevel * 0.9 / size
     }
 
-    private static let cache = NSCache<NSString, UIImage>()
+    /// 大きさの調整中は大きさごとに画像が増えるので、合計の上限（64MB）を決めておく
+    private static let cache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.totalCostLimit = 64 * 1024 * 1024
+        return cache
+    }()
 
     /// 縁の帯だけ絵が内側から引き込まれて見える（屈折した）画像。中央の絵はそのまま。
     /// 傾けるたびに計算しないよう、アイコンごとに一度だけ描いて取っておく
@@ -445,7 +450,8 @@ enum GlowGlass {
                 context.cgContext.restoreGState()
             }
         }
-        cache.setObject(result, forKey: key)
+        let pixels = Int(size * scale)
+        cache.setObject(result, forKey: key, cost: pixels * pixels * 4)
         return result
     }
 }
