@@ -26,6 +26,11 @@ targets:
     info:
       path: Config/App-Info.plist
       properties:
+        # バージョンとビルド番号は、上の MARKETING_VERSION / CURRENT_PROJECT_VERSION に合わせる（全ターゲット共通）
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # 輸出コンプライアンス: 独自の暗号は使わず、通信は OS の HTTPS だけ
+        ITSAppUsesNonExemptEncryption: false
         CFBundleDisplayName: Geode
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
@@ -94,6 +99,8 @@ targets:
     info:
       path: Config/Widget-Info.plist
       properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDisplayName: Geode
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
