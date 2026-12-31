@@ -12,6 +12,7 @@ Mac の作業コピーでは、作者のほかのアプリと同じく `./sync.s
 - `./sync.sh build`: シミュレータ向けにビルド（署名なし）
 - `./sync.sh test`: iPhone のシミュレータでユニットテストと UI テスト（CI と同じ手順）
 - `./sync.sh test-ipad`: iPad のシミュレータでユニットテストと iPad の回転の UI テスト（録画つき）
+- `./sync.sh testflight`: TestFlight の内部テスト専用としてアップロード（`tools/testflight.sh`）。先に `project.yml` の `CURRENT_PROJECT_VERSION` を上げて push しておく。上げるのはユーザーに頼まれたときだけ。審査への提出・外部テスター・一般公開はしない
 - 結果は `build/` に残る。ユーザーに確かめてもらうときは Mac の Geode のフォルダで `./sync.sh test` のように渡す
 
 `xcodegen` を直接実行してもよい（Team ID が無いと署名エラーになるので、通常は `./sync.sh`）。
@@ -28,7 +29,7 @@ xcodebuild -project Geode.xcodeproj -scheme Geode -destination 'generic/platform
 - 実機の署名は `Local.xcconfig`（git 管理外）の `DEVELOPMENT_TEAM` から読む。無い・空だと Team が None になり署名エラーになる。`./tools/update.sh` が git pull、Team ID の自動検出と保存、`xcodegen` をまとめて行う（`./sync.sh` が最初に呼ぶ）
 - Bundle ID は `com.oshabery.geode` / `com.oshabery.geode.widget`、App Group は `group.com.oshabery.geode`。App Group は `project.yml` と `Shared/Models.swift` の `SharedStorage.appGroup` を必ず一致させる
 - 対応端末は iPhone と iPad（`TARGETED_DEVICE_FAMILY: "1,2"`）。iPhone は縦向きのみ、iPad は 4 方向すべてと Split View / Stage Manager に対応する（iPadOS 26 では縦に固定しても無視され、縮小・黒帯つきで表示されたため。CI の iPadOS 26.5 シミュレータで確認）。iPad を回したときの見せ方は`.claude/rules/canvas-rotation.md` の「iPad の縦と横」。iPad では設定の列を 8、行を 10 まで増やせる（iPhone は 5 と 8）。下限はどれも 1（ユーザーの指定。`Board.padColumns` / `padRows` / `phoneColumns` / `phoneRows`）
-- 無料の Apple ID（Personal Team）で署名している。実機のアプリは 7 日で期限切れになる
+- 2026-12-28 から有料の開発者アカウントのチームで TestFlight に上げている（1.0 (1) = `8687c22`）。それより前は無料の Apple ID で署名していた
 
 ## 経緯と注意
 
